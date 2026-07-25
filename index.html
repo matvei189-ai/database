@@ -1,0 +1,415 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>DevOps Rack Lab</title>
+    <script src="https://telegram.org/js/telegram-web-app.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&family=VT323&display=swap" rel="stylesheet">
+    
+    <style>
+        :root {
+            --mat-bg: #102848;
+            --mat-line: rgba(255, 255, 255, 0.06);
+            --bg-surface: #0b1d36;
+            --bg-card: #152e52;
+            --border-color: #23487c;
+            --pixel-orange: #ff5500;
+            --pixel-blue: #00f0ff;
+            --pixel-green: #00ff66;
+            --pixel-red: #ff2244;
+            --pixel-yellow: #ffbb00;
+            --text-main: #f1f5f9;
+            --text-muted: #8ab4f8;
+        }
+
+        * { 
+            box-sizing: border-box; 
+            user-select: none; 
+            font-family: 'Press Start 2P', monospace; 
+            -webkit-touch-callout: none; 
+            image-rendering: pixelated; 
+        }
+
+        body {
+            margin: 0; padding: 0;
+            background-color: var(--mat-bg);
+            background-image: 
+                linear-gradient(var(--mat-line) 1px, transparent 1px),
+                linear-gradient(90deg, var(--mat-line) 1px, transparent 1px);
+            background-size: 20px 20px;
+            color: var(--text-main);
+            height: 100vh; display: flex; flex-direction: column; overflow: hidden;
+        }
+
+        header {
+            display: flex; justify-content: space-between; align-items: center;
+            padding: 10px 14px; background: var(--bg-surface);
+            border-bottom: 4px solid var(--border-color);
+            z-index: 30; box-shadow: 0 4px 0 rgba(0,0,0,0.5);
+        }
+        
+        .lab-brand { display: flex; align-items: center; gap: 8px; }
+        .lab-logo-icon {
+            width: 24px; height: 24px; background: var(--pixel-orange);
+            border: 2px solid #fff; box-shadow: 2px 2px 0 #000;
+            display: flex; align-items: center; justify-content: center; font-size: 8px; color: #fff; font-weight: bold;
+        }
+        .lab-title { font-size: 9px; letter-spacing: 1px; color: #fff; text-shadow: 2px 2px 0 #000; }
+        
+        .header-controls { display: flex; align-items: center; gap: 8px; }
+        .sys-btn { 
+            background: var(--bg-card); border: 2px solid var(--border-color); color: var(--text-main);
+            width: 32px; height: 32px; cursor: pointer; display: flex; align-items: center; justify-content: center;
+            font-size: 10px; box-shadow: 2px 2px 0 #000;
+        }
+        .sys-btn:active { transform: translate(2px, 2px); box-shadow: none; }
+
+        main { flex: 1; position: relative; overflow: hidden; display: flex; flex-direction: column; }
+
+        .view {
+            position: absolute; inset: 0;
+            display: none; flex-direction: column; padding: 12px; overflow-y: auto;
+            -webkit-overflow-scrolling: touch;
+        }
+        .view.active { display: flex; }
+
+        .btn {
+            background: var(--pixel-blue); color: #000; border: 3px solid #fff;
+            border-radius: 0; padding: 10px 14px; font-size: 8px; font-weight: bold;
+            cursor: pointer; text-align: center; box-shadow: 4px 4px 0 #000;
+        }
+        .btn:active { transform: translate(4px, 4px); box-shadow: none; }
+        .btn.primary { background: var(--pixel-orange); color: #fff; border-color: #ffe600; }
+        .btn.success { background: var(--pixel-green); color: #0a0c10; border-color: #fff; }
+
+        /* СТОЙКА СЕРВЕРОВ */
+        .lab-area { flex: 1; display: flex; flex-direction: column; align-items: center; width: 100%; max-width: 420px; margin: 0 auto; gap: 10px; }
+        
+        .rack-cabinet {
+            width: 100%; flex: 1; min-height: 220px;
+            background: #071221;
+            border: 4px solid #1a3860;
+            position: relative; box-shadow: inset 0 0 30px rgba(0,0,0,0.9), 6px 6px 0 #000;
+            padding: 10px; display: flex; flex-direction: column; gap: 8px;
+            overflow-y: auto;
+        }
+
+        .rack-slot {
+            width: 100%; height: 50px; background: var(--bg-card);
+            border: 2px dashed var(--border-color); display: flex; align-items: center; justify-content: space-between;
+            padding: 0 10px; box-shadow: 2px 2px 0 #000; position: relative;
+        }
+        .rack-slot.filled { border-style: solid; border-color: var(--pixel-green); background: #112844; }
+        
+        .server-unit { display: flex; align-items: center; gap: 10px; width: 100%; }
+        .led-indicator { width: 8px; height: 8px; background: var(--pixel-green); border: 1px solid #000; box-shadow: 0 0 6px var(--pixel-green); }
+        .led-indicator.off { background: #444; box-shadow: none; }
+        .server-name { font-size: 7px; color: #fff; flex: 1; }
+        .server-spec { font-family: 'VT323', monospace; font-size: 14px; color: var(--pixel-blue); }
+
+        /* ЛОТОК ДЕТАЛЕЙ */
+        .parts-tray {
+            width: 100%; height: 84px; background: var(--bg-surface);
+            border: 3px solid var(--border-color); display: flex; align-items: center; gap: 8px;
+            padding: 8px; overflow-x: auto; box-shadow: 4px 4px 0 #000; flex-shrink: 0;
+        }
+        .draggable-part {
+            min-width: 60px; height: 64px; background: var(--bg-card); border: 2px solid var(--border-color);
+            display: flex; flex-direction: column; justify-content: center; align-items: center;
+            cursor: pointer; flex-shrink: 0; padding: 4px; box-shadow: 2px 2px 0 #000;
+        }
+        .draggable-part:hover { border-color: var(--pixel-orange); }
+        .draggable-part svg { width: 18px; height: 18px; pointer-events: none; }
+        .draggable-part span { font-size: 5px; color: var(--text-muted); margin-top: 4px; text-align: center; width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; pointer-events: none; }
+
+        /* ТЕЛЕМЕТРИЯ / ДАШБОРД МОНИТОРИНГА */
+        .monitor-container {
+            display: flex; flex-direction: column; gap: 10px; width: 100%; max-width: 420px; margin: auto; height: 100%;
+        }
+        .monitor-card {
+            background: var(--bg-surface); border: 3px solid var(--border-color);
+            padding: 10px; box-shadow: 4px 4px 0 #000; display: flex; flex-direction: column; gap: 8px;
+        }
+        .monitor-title { font-size: 8px; color: var(--pixel-yellow); display: flex; justify-content: space-between; }
+        
+        .metric-row { display: flex; justify-content: space-between; font-size: 7px; color: var(--text-muted); }
+        .metric-val { font-family: 'VT323', monospace; font-size: 18px; color: #fff; }
+        
+        .progress-bar-bg { width: 100%; height: 10px; background: #071221; border: 2px solid var(--border-color); position: relative; overflow: hidden; }
+        .progress-bar-fill { height: 100%; background: var(--pixel-green); width: 0%; transition: width 0.3s; }
+        .progress-bar-fill.warning { background: var(--pixel-yellow); }
+        .progress-bar-fill.danger { background: var(--pixel-red); }
+
+        .terminal-log {
+            background: #050b14; border: 2px solid #1a3860; padding: 8px;
+            font-family: 'VT323', monospace; font-size: 14px; color: var(--pixel-green);
+            height: 110px; overflow-y: auto; box-shadow: inset 0 0 10px rgba(0,0,0,0.8);
+        }
+
+        nav { 
+            display: flex; background: var(--bg-surface); 
+            border-top: 4px solid var(--border-color); z-index: 30; box-shadow: 0 -4px 0 rgba(0,0,0,0.5);
+        }
+        .nav-tab { 
+            flex: 1; padding: 12px 0; text-align: center; font-size: 8px; 
+            cursor: pointer; color: var(--text-muted); text-transform: uppercase;
+            border-right: 2px solid var(--border-color);
+        }
+        .nav-tab:last-child { border-right: none; }
+        .nav-tab.active { color: var(--pixel-orange); background: rgba(255, 85, 0, 0.1); border-top: 3px solid var(--pixel-orange); }
+
+        .toast { 
+            position: fixed; top: 60px; left: 50%; transform: translateX(-50%) translateY(-20px); 
+            background: var(--bg-card); color: #fff; border: 3px solid var(--pixel-orange); 
+            padding: 8px 14px; font-size: 8px; z-index: 1000; 
+            display: none; text-align: center; box-shadow: 4px 4px 0 #000; opacity: 0; transition: all 0.2s;
+        }
+        .toast.show { display: block; opacity: 1; transform: translateX(-50%) translateY(0); }
+        
+        ::-webkit-scrollbar { width: 6px; height: 6px; }
+        ::-webkit-scrollbar-thumb { background: var(--border-color); border: 1px solid #000; }
+    </style>
+</head>
+<body>
+
+    <header>
+        <div class="lab-brand">
+            <div class="lab-logo-icon">DL</div>
+            <div class="lab-title">DEVOPS RACK LAB</div>
+        </div>
+        <div class="header-controls">
+            <button class="sys-btn" onclick="toggleFullScreen()" title="Full Screen">⛶</button>
+        </div>
+    </header>
+
+    <main>
+        <!-- ВКЛАДКА СБОРКИ СТОЙКИ -->
+        <div id="view-assembly" class="view active">
+            <div class="lab-area">
+                <div style="background:var(--bg-surface); border:3px solid var(--border-color); padding:8px; width:100%; box-shadow:4px 4px 0 #000;">
+                    <div style="font-size:8px; color:var(--pixel-yellow); margin-bottom:4px;">МОНТАЖНЫЙ ШКАФ (4 юнита)</div>
+                    <div style="font-size:6px; color:var(--text-muted);">Установите модули железа в слоты стойки, нажимая на компоненты снизу.</div>
+                </div>
+
+                <div class="rack-cabinet" id="rack-cabinet">
+                    <!-- Заполняется динамически -->
+                </div>
+
+                <div class="parts-tray" id="parts-tray">
+                    <div class="draggable-part" onclick="addModule('CPU 32-Core', 'AMD EPYC', 25, 15)">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="#00f0ff" stroke-width="2"><rect x="4" y="4" width="16" height="16" rx="2"/><path d="M9 9h6v6H9zM9 1v3M15 1v3M9 20v3M15 20v3M1 9h3M1 15h3M20 9h3M20 15h3"/></svg>
+                        <span>CPU EPYC</span>
+                    </div>
+                    <div class="draggable-part" onclick="addModule('RAM 128GB', 'DDR4 ECC', 10, 30)">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="#00ff66" stroke-width="2"><rect x="2" y="6" width="20" height="12" rx="1"/><path d="M6 10h2M12 10h2M18 10h2M6 14h2M12 14h2M18 14h2"/></svg>
+                        <span>RAM ECC</span>
+                    </div>
+                    <div class="draggable-part" onclick="addModule('NVMe SSD', '2TB Enterprise', 15, 10)">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="#ffbb00" stroke-width="2"><rect x="2" y="4" width="20" height="16" rx="2"/><circle cx="18" cy="12" r="2"/></svg>
+                        <span>NVMe SSD</span>
+                    </div>
+                    <div class="draggable-part" onclick="addModule('DDoS Shield', 'Cloudflare Proxy', 5, 5)">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="#ff5500" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+                        <span>DDoS Shield</span>
+                    </div>
+                </div>
+
+                <button class="btn success" style="width:100%;" onclick="playSound('success'); deployLab()">ЗАПУСТИТЬ ТЕЛЕМЕТРИЮ</button>
+            </div>
+        </div>
+
+        <!-- ВКЛАДКА МОНИТОРИНГА -->
+        <div id="view-monitor" class="view">
+            <div class="monitor-container">
+                <div class="monitor-card">
+                    <div class="monitor-title">
+                        <span>ТЕЛЕМЕТРИЯ СТОЙКИ</span>
+                        <span id="sys-status" style="color:var(--pixel-green)">● ONLINE</span>
+                    </div>
+                    
+                    <div class="metric-row">
+                        <span>Загрузка CPU:</span>
+                        <span class="metric-val" id="val-cpu">0%</span>
+                    </div>
+                    <div class="progress-bar-bg"><div class="progress-bar-fill" id="bar-cpu"></div></div>
+
+                    <div class="metric-row">
+                        <span>Использование RAM:</span>
+                        <span class="metric-val" id="val-ram">0 GB</span>
+                    </div>
+                    <div class="progress-bar-bg"><div class="progress-bar-fill" id="bar-ram"></div></div>
+
+                    <div class="metric-row">
+                        <span>Пинг / Задержка сети:</span>
+                        <span class="metric-val" id="val-ping">1 ms</span>
+                    </div>
+                </div>
+
+                <div class="monitor-card" style="flex:1; display:flex; flex-direction:column;">
+                    <div class="monitor-title"><span>СИСТЕМНЫЙ ЛОГ ЯДРА</span></div>
+                    <div class="terminal-log" id="terminal-log">
+                        [00:00:01] System initialized.<br>
+                        [00:00:02] Waiting for hardware assembly...
+                    </div>
+                </div>
+
+                <button class="btn primary" style="width:100%;" onclick="switchTab('assembly', document.querySelectorAll('.nav-tab')[0])">[ИЗМЕНИТЬ КОНФИГУРАЦИЮ]</button>
+            </div>
+        </div>
+    </main>
+
+    <nav>
+        <div class="nav-tab active" onclick="playSound('click'); switchTab('assembly', this)">Сборка стойки</div>
+        <div class="nav-tab" onclick="playSound('click'); switchTab('monitor', this)">Мониторинг</div>
+    </nav>
+
+    <div class="toast" id="toast">MSG</div>
+
+    <script>
+        const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+
+        function playSound(type) {
+            try {
+                if (audioCtx.state === 'suspended') audioCtx.resume();
+                const osc = audioCtx.createOscillator();
+                const gain = audioCtx.createGain();
+                osc.connect(gain);
+                gain.connect(audioCtx.destination);
+                
+                if (type === 'click') {
+                    osc.type = 'square';
+                    osc.frequency.setValueAtTime(350, audioCtx.currentTime);
+                    osc.frequency.setValueAtTime(180, audioCtx.currentTime + 0.03);
+                    gain.gain.setValueAtTime(0.04, audioCtx.currentTime);
+                    gain.gain.linearRampToValueAtTime(0.001, audioCtx.currentTime + 0.04);
+                    osc.start(); osc.stop(audioCtx.currentTime + 0.04);
+                } else if (type === 'success') {
+                    osc.type = 'square';
+                    osc.frequency.setValueAtTime(523.25, audioCtx.currentTime);
+                    osc.frequency.setValueAtTime(659.25, audioCtx.currentTime + 0.1);
+                    osc.frequency.setValueAtTime(783.99, audioCtx.currentTime + 0.2);
+                    gain.gain.setValueAtTime(0.05, audioCtx.currentTime);
+                    gain.gain.linearRampToValueAtTime(0.001, audioCtx.currentTime + 0.3);
+                    osc.start(); osc.stop(audioCtx.currentTime + 0.3);
+                }
+            } catch(e) {}
+        }
+
+        const maxSlots = 4;
+        let installedModules = [];
+
+        function showToast(msg) {
+            const t = document.getElementById('toast');
+            t.innerText = msg; t.classList.add('show');
+            setTimeout(() => { t.classList.remove('show'); }, 2000);
+        }
+
+        function toggleFullScreen() {
+            if (!document.fullscreenElement) {
+                document.documentElement.requestFullscreen().catch(() => {});
+            } else if (document.exitFullscreen) {
+                document.exitFullscreen();
+            }
+        }
+
+        function switchTab(tabId, el) {
+            document.querySelectorAll('.view').forEach(v => v.classList.remove('active'));
+            document.querySelectorAll('.nav-tab').forEach(t => t.classList.remove('active'));
+            document.getElementById('view-' + tabId).classList.add('active');
+            if (el) el.classList.add('active');
+        }
+
+        function addModule(name, spec, cpuWeight, ramWeight) {
+            playSound('click');
+            if (installedModules.length >= maxSlots) {
+                showToast('Стойка заполнена (максимум 4 юнита)');
+                return;
+            }
+            installedModules.push({ name, spec, cpuWeight, ramWeight });
+            renderRack();
+            showToast('Модуль установлен в стойку');
+        }
+
+        function removeModule(index) {
+            playSound('click');
+            installedModules.splice(index, 1);
+            renderRack();
+        }
+
+        function renderRack() {
+            const cabinet = document.getElementById('rack-cabinet');
+            let html = '';
+            for (let i = 0; i < maxSlots; i++) {
+                if (i < installedModules.length) {
+                    let mod = installedModules[i];
+                    html += `
+                        <div class="rack-slot filled">
+                            <div class="server-unit">
+                                <div class="led-indicator"></div>
+                                <div class="server-name">[U${i+1}] ${mod.name}</div>
+                                <div class="server-spec">${mod.spec}</div>
+                            </div>
+                            <span style="cursor:pointer; color:var(--pixel-red); font-size:8px; margin-left:8px;" onclick="removeModule(${i})">[x]</span>
+                        </div>
+                    `;
+                } else {
+                    html += `
+                        <div class="rack-slot">
+                            <div class="server-unit">
+                                <div class="led-indicator off"></div>
+                                <div class="server-name" style="color:rgba(255,255,255,0.3);">[U${i+1}] Слот свободен</div>
+                            </div>
+                        </div>
+                    `;
+                }
+            }
+            cabinet.innerHTML = html;
+        }
+
+        let monitorInterval = null;
+
+        function deployLab() {
+            if (installedModules.length === 0) {
+                showToast('Установите хотя бы один модуль в стойку!');
+                return;
+            }
+
+            switchTab('monitor', document.querySelectorAll('.nav-tab')[1]);
+            showToast('Телеметрия запущена');
+
+            let totalCpuWeight = installedModules.reduce((acc, m) => acc + m.cpuWeight, 10);
+            let totalRamWeight = installedModules.reduce((acc, m) => acc + m.ramWeight, 8);
+
+            const cpuValEl = document.getElementById('val-cpu');
+            const ramValEl = document.getElementById('val-ram');
+            const pingValEl = document.getElementById('val-ping');
+            const cpuBarEl = document.getElementById('bar-cpu');
+            const ramBarEl = document.getElementById('bar-ram');
+            const terminalLog = document.getElementById('terminal-log');
+
+            terminalLog.innerHTML += `<br>[OK] Mounting hardware configuration...<br>[OK] Starting services across ${installedModules.length} units.`;
+
+            if (monitorInterval) clearInterval(monitorInterval);
+
+            monitorInterval = setInterval(() => {
+                let currentCpu = Math.min(98, Math.max(12, totalCpuWeight + Math.floor(Math.random() * 9) - 4));
+                let currentRam = Math.min(128, totalRamWeight);
+                let currentPing = Math.max(1, Math.floor(Math.random() * 5) + (installedModules.find(m => m.name.includes('DDoS')) ? 2 : 12));
+
+                cpuValEl.innerText = currentCpu + '%';
+                ramValEl.innerText = currentRam + ' GB';
+                pingValEl.innerText = currentPing + ' ms';
+
+                cpuBarEl.style.width = currentCpu + '%';
+                cpuBarEl.className = 'progress-bar-fill' + (currentCpu > 80 ? ' danger' : currentCpu > 60 ? ' warning' : '');
+
+                ramBarEl.style.width = (currentRam / 128 * 100) + '%';
+            }, 1500);
+        }
+
+        renderRack();
+    </script>
+</body>
+</html>
+
