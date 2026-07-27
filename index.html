@@ -1,0 +1,1967 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <title>PC Builder Pro Simulator</title>
+    <!-- Telegram Web App SDK -->
+    <script src="https://telegram.org/js/telegram-web-app.js"></script>
+    <style>
+        * {
+            box-sizing: border-box; margin: 0; padding: 0;
+            user-select: none; -webkit-user-select: none;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            -webkit-touch-callout: none;
+            -webkit-tap-highlight-color: transparent;
+        }
+
+        body, html { width: 100%; height: 100%; background-color: #0b0f14; overflow: hidden; color: #c5c8c6; }
+        #viewport { width: 100%; height: 100%; position: relative; overflow: hidden; touch-action: none; }
+
+        /* Холст (2000x2000) */
+        #canvas {
+            position: absolute; width: 2000px; height: 2000px;
+            background-color: #2b5378;
+            background-image: 
+                linear-gradient(rgba(255,255,255,0.15) 1px, transparent 1px),
+                linear-gradient(90deg, rgba(255,255,255,0.15) 1px, transparent 1px),
+                linear-gradient(rgba(255,255,255,0.05) 2px, transparent 2px),
+                linear-gradient(90deg, rgba(255,255,255,0.05) 2px, transparent 2px);
+            background-size: 20px 20px, 20px 20px, 100px 100px, 100px 100px;
+            border: 12px solid #1a324a;
+            transform-origin: 0 0;
+            box-shadow: inset 0 0 180px rgba(0,0,0,0.8);
+        }
+
+        /* Текстура */
+        #canvas-texture {
+            position: absolute; top:0; left:0; width:100%; height:100%;
+            background: radial-gradient(circle at center, transparent 40%, rgba(0,0,0,0.4) 100%);
+            pointer-events: none; z-index: 0;
+        }
+
+        /* Провода */
+        #svg-wires { position: absolute; top: 0; left: 0; width: 100%; height: 100%; pointer-events: none; z-index: 1; }
+
+        /* Детали */
+        .part { position: absolute; cursor: grab; filter: drop-shadow(0px 10px 20px rgba(0,0,0,0.5)); }
+        .part:active { cursor: grabbing; }
+        .part.snapped { transform: none !important; filter: none; }
+        .part.fixed-monitor { cursor: default !important; }
+
+        /* Подсказки-слоты */
+        .slot-highlight {
+            position: absolute; border: 2px dashed #38bdf8; background: rgba(56, 189, 248, 0.15);
+            pointer-events: none; z-index: 15; display: block !important;
+            transition: border-color 0.15s, background-color 0.15s;
+        }
+        .slot-highlight.active-match {
+            border-color: #facc15 !important; background: rgba(250, 204, 21, 0.25) !important;
+        }
+
+        /* Порты (увеличены для лучшего нажатия) */
+        #connect-overlay { position: absolute; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.5); z-index: 50; display: none; pointer-events: none; }
+        body.connect-mode #connect-overlay { display: block; }
+        
+        .port-node {
+            position: absolute; width: 36px; height: 36px; background: #fbbf24; border: 3px solid #fff;
+            z-index: 60; cursor: crosshair; transform: translate(-50%, -50%);
+            display: none; border-radius: 8px; pointer-events: auto; box-shadow: 0 0 14px #fbbf24;
+        }
+        body.connect-mode .port-node { display: block; }
+        .port-node.selected { background: #ef4444; box-shadow: 0 0 16px #ef4444; }
+
+        /* Кнопка PWR */
+        .power-btn {
+            position: absolute; width: 24px; height: 24px; background: #7f1d1d;
+            border: 2px solid #ef4444; border-radius: 2px; top: 12px; right: 12px; cursor: pointer; z-index: 100;
+            pointer-events: auto; display: flex; align-items: center; justify-content: center;
+        }
+        .power-btn::after { content: 'I/O'; color: #fff; font-size: 10px; font-weight: bold; }
+        .power-btn.on { background: #14532d; border-color: #22c55e; }
+
+        /* UI Панель */
+        #ui-layer { position: absolute; top: 0; left: 0; right: 0; bottom: 0; pointer-events: none; z-index: 100; }
+        
+        .top-bar {
+            position: absolute; bottom: 130px; right: 15px;
+            display: flex; flex-direction: column-reverse; gap: 10px;
+            pointer-events: none; align-items: center;
+        }
+
+        .btn { 
+            pointer-events: auto; border: 2px solid #333; background: #1a1a1a; color: #fff; 
+            font-size: 16px; cursor: pointer; border-radius: 6px; width: 46px; height: 46px;
+            display: flex; align-items: center; justify-content: center;
+            box-shadow: 0 4px 10px rgba(0,0,0,0.6);
+            transition: all 0.15s ease;
+        }
+        .btn:hover { background: #2a2a2a; border-color: #555; }
+        .btn:active { transform: translateY(2px); }
+        .btn svg { width: 22px; height: 22px; stroke: #e2e8f0; fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+        
+        #btn-temp.active { background: #991b1b; border-color: #ef4444; }
+        #btn-temp.active svg { stroke: #ff8888; }
+        #btn-connect.active { background: #1e3a8a; border-color: #3b82f6; }
+        #btn-connect.active svg { stroke: #93c5fd; }
+        #btn-clear-all { border-color: #7f1d1d; }
+        #btn-clear-all svg { stroke: #f87171; }
+        #btn-clear-all:hover { background: #7f1d1d; }
+
+        /* Уведомления */
+        #toast {
+            position: absolute; top: 40px; left: 50%; transform: translateX(-50%);
+            background: #111827; border: 2px solid #374151; color: #f3f4f6; padding: 10px 22px;
+            font-size: 12px; opacity: 0; transition: opacity 0.25s; pointer-events: none; border-radius: 6px;
+            text-transform: uppercase; font-weight: bold; text-align: center; z-index: 200; white-space: nowrap;
+            box-shadow: 0 10px 25px rgba(0,0,0,0.8); letter-spacing: 0.5px;
+        }
+        #toast.error { border-color: #ef4444; color: #f87171; }
+
+        /* Инвентарь */
+        #inventory {
+            pointer-events: auto; position: absolute; bottom: 0; left: 0; right: 0; height: 110px;
+            background: #111; border-top: 2px solid #333; display: flex; overflow-x: auto;
+            padding: 10px; gap: 10px; scrollbar-width: none; z-index: 110;
+        }
+        body.connect-mode #inventory { pointer-events: none; opacity: 0.2; }
+        .inv-item {
+            min-width: 100px; height: 100%; background: #1a1a1a; border: 1px solid #444;
+            border-radius: 2px; display: flex; flex-direction: column; align-items: center;
+            justify-content: center; cursor: pointer; padding: 6px; transition: all 0.1s;
+        }
+        .inv-item:hover { border-color: #888; background: #222; }
+        .inv-item svg { width: 44px; height: 44px; margin-bottom: 4px; }
+        .inv-item span { font-size: 10px; text-align: center; color: #aaa; font-weight: bold; text-transform: uppercase; line-height: 1.1; }
+
+        /* Кнопка УДАЛИТЬ */
+        #btn-trash {
+            position: fixed; bottom: 125px; left: 50%; transform: translateX(-50%);
+            background: #111827; border: 2px solid #ef4444; color: #ef4444;
+            padding: 10px 24px; font-weight: bold; font-size: 13px; letter-spacing: 1px;
+            z-index: 500; transition: opacity 0.2s, background 0.2s, transform 0.2s; 
+            pointer-events: none; opacity: 0; border-radius: 6px;
+            box-shadow: 0 10px 25px rgba(0,0,0,0.8); text-transform: uppercase;
+        }
+        #btn-trash.visible { opacity: 1; }
+        #btn-trash.drag-over { background: #ef4444; color: #fff; transform: translateX(-50%) scale(1.08); }
+
+        /* Экран Монитора */
+        .monitor-screen-overlay {
+            position: absolute; top: 4px; left: 4px; width: 232px; height: 107px;
+            background: #000; display: flex; flex-direction: column; align-items: center;
+            justify-content: center; cursor: pointer; z-index: 5;
+            overflow: hidden;
+        }
+
+        /* ОС В СТИЛЕ WINDOWS 10 */
+        #os-modal { position: absolute; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.85); backdrop-filter: blur(8px); z-index: 10000; display: none; align-items: center; justify-content: center; }
+        #os-modal.active { display: flex; }
+        
+        .os-container { 
+            width: 95vw; height: 90vh; max-width: 980px; max-height: 640px; 
+            background: radial-gradient(circle at center, #0f2b48 0%, #050e18 100%); 
+            position: relative; display: flex; flex-direction: column; border: 1px solid #1f3a52; border-radius: 4px; 
+            box-shadow: 0 25px 60px rgba(0,0,0,0.9); overflow: hidden; 
+        }
+
+        .os-desktop { flex: 1; padding: 15px; display: flex; flex-direction: column; flex-wrap: wrap; align-content: flex-start; gap: 15px; position: relative; overflow: hidden; }
+        
+        .os-icon { width: 75px; display: flex; flex-direction: column; align-items: center; cursor: pointer; color: #fff; font-size: 11px; font-weight: 400; text-align: center; text-shadow: 0 1px 2px rgba(0,0,0,0.9); transition: background 0.15s; padding: 6px; border-radius: 2px; }
+        .os-icon:hover { background: rgba(255, 255, 255, 0.1); outline: 1px solid rgba(255, 255, 255, 0.2); }
+        .os-icon-svg { width: 36px; height: 36px; margin-bottom: 6px; }
+
+        /* Таскбар Windows 10 */
+        .os-taskbar { 
+            height: 40px; background: rgba(16, 16, 16, 0.95); backdrop-filter: blur(10px);
+            display: flex; align-items: center; justify-content: space-between; padding: 0 5px; border-top: 1px solid #2b2b2b; z-index: 100; position: relative; 
+        }
+        
+        .os-start-btn { 
+            width: 40px; height: 40px; background: transparent; border: none;
+            cursor: pointer; display: flex; align-items: center; justify-content: center; 
+            transition: background 0.15s;
+        }
+        .os-start-btn:hover { background: rgba(255, 255, 255, 0.1); }
+        .os-start-btn svg { width: 16px; height: 16px; fill: #fff; }
+
+        .os-clock { color: #ffffff; font-size: 11px; font-family: 'Segoe UI', sans-serif; text-align: right; padding-right: 10px; line-height: 1.2; }
+
+        /* Меню Пуск Windows 10 */
+        #os-start-menu { 
+            position: absolute; bottom: 40px; left: 0; width: 300px; max-height: 440px;
+            background: rgba(24, 24, 24, 0.98); backdrop-filter: blur(15px); border: 1px solid #333; 
+            box-shadow: 0 10px 30px rgba(0,0,0,0.8); display: none; flex-direction: row; z-index: 200; overflow: hidden; 
+        }
+        #os-start-menu.active { display: flex; }
+        
+        .start-sidebar { width: 44px; background: rgba(18, 18, 18, 0.95); display: flex; flex-direction: column; justify-content: space-between; padding: 8px 0; border-right: 1px solid #2a2a2a; }
+        .start-side-btn { width: 44px; height: 40px; display: flex; align-items: center; justify-content: center; color: #ccc; cursor: pointer; transition: background 0.15s; }
+        .start-side-btn:hover { background: rgba(255,255,255,0.1); color: #fff; }
+        .start-side-btn.power:hover { background: #e81123; color: #fff; }
+
+        .start-apps-list { flex: 1; padding: 10px; display: flex; flex-direction: column; gap: 2px; overflow-y: auto; }
+        .start-app-item { padding: 8px 10px; border-radius: 2px; color: #e2e8f0; font-size: 12px; font-weight: 400; cursor: pointer; display: flex; align-items: center; gap: 10px; transition: background 0.10s; }
+        .start-app-item:hover { background: rgba(255,255,255,0.1); color: #fff; }
+        .start-app-item svg { width: 18px; height: 18px; stroke: #0078d7; fill: none; stroke-width: 2; }
+
+        /* Окна Windows 10 */
+        .os-window { 
+            position: absolute; top: 20px; left: 20px;
+            width: 280px; height: 200px;
+            background: #1f1f1f; border: 1px solid #0078d7; border-radius: 0px; 
+            box-shadow: 0 10px 30px rgba(0,0,0,0.8); display: none; flex-direction: column; overflow: hidden; 
+            touch-action: none; z-index: 50;
+        }
+        .os-window.active { display: flex; }
+        .os-window-header { 
+            height: 28px; background: #1f1f1f; color: #fff; padding: 0 0 0 10px; 
+            font-weight: 400; font-size: 11px; display: flex; justify-content: space-between; align-items: center; 
+            cursor: grab; border-bottom: 1px solid #2d2d2d;
+        }
+        .os-window-header:active { cursor: grabbing; }
+        .os-window-title { display: flex; align-items: center; gap: 6px; font-size: 11px; color: #ddd; }
+        .os-window-close { 
+            background: transparent; color: #fff; border: none; 
+            width: 36px; height: 28px; font-weight: normal; cursor: pointer; display: flex; align-items: center; justify-content: center; font-size: 11px; 
+            transition: background 0.15s; pointer-events: auto;
+        }
+        .os-window-close:hover { background: #e81123; color: #fff; }
+        .os-window-body { flex: 1; padding: 8px; color: #cccccc; font-size: 11px; overflow: auto; background: #121212; }
+
+        /* Браузер */
+        .browser-bar { display: flex; gap: 6px; margin-bottom: 8px; }
+        .browser-input { flex: 1; background: #1f1f1f; border: 1px solid #333; color: #fff; padding: 4px 8px; font-size: 10px; outline: none; }
+        .browser-btn { background: #0078d7; color: #fff; border: none; padding: 4px 10px; font-weight: bold; font-size: 10px; cursor: pointer; }
+        .browser-btn:hover { background: #005a9e; }
+        .browser-recommendations { margin-bottom: 8px; }
+        .browser-rec-title { font-size: 8px; color: #888; margin-bottom: 3px; text-transform: uppercase; font-weight: bold; }
+        .browser-chip { display: inline-block; background: #2a2a2a; color: #38bdf8; padding: 2px 6px; border-radius: 8px; font-size: 8px; cursor: pointer; margin: 2px 3px 2px 0; border: 1px solid #333; }
+        .browser-chip:hover { background: #333; color: #93c5fd; }
+        .browser-content { background: #181818; border: 1px solid #2a2a2a; padding: 8px; min-height: 80px; font-size: 9px; line-height: 1.3; }
+
+        /* Калькулятор */
+        .calc-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 3px; margin-top: 4px; }
+        .calc-btn { background: #2a2a2a; border: 1px solid #333; color: #fff; padding: 6px; font-weight: bold; cursor: pointer; border-radius: 2px; font-size: 10px; }
+        .calc-btn:hover { background: #3a3a3a; }
+        #calc-display { background: #000; border: 1px solid #333; color: #0078d7; text-align: right; padding: 4px; font-size: 14px; font-weight: bold; margin-bottom: 4px; }
+        
+        /* Диспетчер */
+        .taskmgr-bar { height: 6px; background: #222; border-radius: 2px; overflow: hidden; margin: 2px 0 6px 0; border: 1px solid #333; }
+        .taskmgr-fill { height: 100%; background: #0078d7; width: 0%; transition: width 0.3s; }
+        .taskmgr-table { width: 100%; border-collapse: collapse; margin-top: 6px; font-size: 10px; }
+        .taskmgr-table th, .taskmgr-table td { border: 1px solid #333; padding: 4px; text-align: left; }
+        .taskmgr-table th { background: #1f1f1f; color: #0078d7; }
+
+        /* AppStore */
+        .app-card { background: #1f1f1f; border: 1px solid #333; padding: 8px; margin-bottom: 6px; display: flex; align-items: center; justify-content: space-between; }
+        .app-title { font-weight: bold; color: #fff; font-size: 11px; }
+        .app-desc { font-size: 9px; color: #888; margin-top: 2px; }
+        .app-install-btn { background: #107c41; color: #fff; border: none; padding: 4px 10px; font-weight: bold; cursor: pointer; font-size: 10px; }
+        .app-install-btn.installed { background: #333; cursor: default; }
+
+        /* Загрузочный экран Windows 10 */
+        .boot-screen { position: absolute; top:0; left:0; width:100%; height:100%; background:#000; color:#fff; font-family: 'Segoe UI', sans-serif; display: flex; flex-direction: column; justify-content: center; align-items: center; z-index: 50000; }
+        .win10-spinner { width: 32px; height: 32px; border: 3px solid rgba(255, 255, 255, 0.1); border-top-color: #0078d7; border-radius: 50%; animation: winSpinner 1s linear infinite; }
+        @keyframes winSpinner { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+
+        /* Модалка Подтверждения Очистки */
+        #confirm-modal { 
+            position: absolute; top:0; left:0; width:100%; height:100%; 
+            background: rgba(0,0,0,0.8); backdrop-filter: blur(6px); 
+            z-index: 30000; display: none; align-items: center; justify-content: center; 
+        }
+        #confirm-modal.active { display: flex; }
+        .modal-card { 
+            width: 90vw; max-width: 400px; background: #111827; 
+            border: 1px solid #374151; border-radius: 8px; padding: 22px; 
+            box-shadow: 0 20px 50px rgba(0,0,0,0.9); color: #fff; text-align: center;
+        }
+        .modal-title { font-size: 16px; font-weight: bold; color: #ef4444; margin-bottom: 12px; text-transform: uppercase; letter-spacing: 0.5px; }
+        .modal-body { font-size: 13px; color: #d1d5db; margin-bottom: 22px; line-height: 1.4; }
+        .modal-actions { display: flex; gap: 12px; justify-content: center; }
+        .modal-btn { 
+            border: none; padding: 10px 20px; font-size: 12px; font-weight: bold; 
+            border-radius: 4px; cursor: pointer; transition: background 0.15s, transform 0.1s; 
+            text-transform: uppercase; letter-spacing: 0.5px;
+        }
+        .modal-btn.danger { background: #dc2626; color: #fff; }
+        .modal-btn.danger:hover { background: #b91c1c; }
+        .modal-btn.cancel { background: #374151; color: #e5e7eb; }
+        .modal-btn.cancel:hover { background: #4b5563; }
+        .modal-btn:active { transform: scale(0.96); }
+    </style>
+</head>
+<body>
+
+    <div id="viewport">
+        <div id="canvas">
+            <div id="canvas-texture"></div>
+            <div id="connect-overlay"></div>
+            <svg id="svg-wires"></svg>
+        </div>
+    </div>
+
+    <button id="btn-trash">[ УДАЛИТЬ ДЕТАЛЬ ]</button>
+
+    <div id="ui-layer">
+        <div class="top-bar">
+            <button id="btn-temp" class="btn" title="Инспекция температур">
+                <svg viewBox="0 0 24 24"><path d="M14 14.76V3.5a2.5 2.5 0 0 0-5 0v11.26a4.5 4.5 0 1 0 5 0z"/></svg>
+            </button>
+            
+            <button id="btn-connect" class="btn" title="Подключить кабели">
+                <svg viewBox="0 0 24 24"><path d="M12 2v6m-4-6v4m8-4v4M6 8h12v3a6 6 0 0 1-12 0V8zm6 9v5"/></svg>
+            </button>
+
+            <button id="btn-clear-all" class="btn" title="Удалить всё">
+                <svg viewBox="0 0 24 24"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><line x1="10" y1="11" x2="10" y2="17"/><line x1="14" y1="11" x2="14" y2="17"/></svg>
+            </button>
+        </div>
+        <div id="toast">SYSTEM INITIALIZED</div>
+        <div id="inventory"></div>
+    </div>
+
+    <!-- OS MODAL (WINDOWS 10) -->
+    <div id="os-modal">
+        <button onclick="toggleOSModal(false)" style="position:absolute; top:12px; right:16px; z-index:60000; background:#dc2626; color:#fff; border:none; padding:6px 14px; font-weight:bold; cursor:pointer; border-radius:2px; box-shadow:0 4px 10px rgba(0,0,0,0.5);">[✕ ЗАКРЫТЬ ОС]</button>
+        <div id="full-os-root" style="width:100%; height:100%; display:flex; justify-content:center; align-items:center;"></div>
+    </div>
+
+    <!-- CONFIRM MODAL -->
+    <div id="confirm-modal">
+        <div class="modal-card">
+            <div class="modal-title">Подтверждение</div>
+            <div class="modal-body">Вы точно хотите очистить холст?<br>Все детали и провода будут удалены.</div>
+            <div class="modal-actions">
+                <button class="modal-btn danger" onclick="performClearCanvas()">Очистить</button>
+                <button class="modal-btn cancel" onclick="closeClearConfirm()">Отмена</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        window.oncontextmenu = (e) => e.preventDefault();
+
+        window.addEventListener('DOMContentLoaded', () => {
+            if (window.Telegram && window.Telegram.WebApp) {
+                const tg = window.Telegram.WebApp;
+                tg.ready();
+                tg.expand();
+                if (tg.requestFullscreen) {
+                    try { tg.requestFullscreen(); } catch(e){}
+                }
+                if (tg.setHeaderColor) {
+                    try { tg.setHeaderColor('#0b0f14'); } catch(e){}
+                }
+            }
+            init();
+        });
+
+        const AudioContext = window.AudioContext || window.webkitAudioContext;
+        let audioCtx = null;
+
+        function getAudioCtx() {
+            if (!audioCtx) audioCtx = new AudioContext();
+            if (audioCtx.state === 'suspended') audioCtx.resume();
+            return audioCtx;
+        }
+
+        function playSound(type) {
+            try {
+                const ctx = getAudioCtx();
+                const now = ctx.currentTime;
+
+                if (type === 'snap') {
+                    const osc = ctx.createOscillator();
+                    const osc2 = ctx.createOscillator();
+                    const gain = ctx.createGain();
+                    
+                    osc.type = 'triangle';
+                    osc.frequency.setValueAtTime(1400, now);
+                    osc.frequency.exponentialRampToValueAtTime(120, now + 0.05);
+
+                    osc2.type = 'square';
+                    osc2.frequency.setValueAtTime(320, now);
+                    osc2.frequency.exponentialRampToValueAtTime(60, now + 0.05);
+
+                    gain.gain.setValueAtTime(0.35, now);
+                    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.05);
+
+                    osc.connect(gain);
+                    osc2.connect(gain);
+                    gain.connect(ctx.destination);
+
+                    osc.start(now); osc2.start(now);
+                    osc.stop(now + 0.05); osc2.stop(now + 0.05);
+                } else if (type === 'trash') {
+                    const osc = ctx.createOscillator();
+                    const gain = ctx.createGain();
+                    osc.type = 'sawtooth';
+                    osc.frequency.setValueAtTime(320, now);
+                    osc.frequency.exponentialRampToValueAtTime(35, now + 0.15);
+                    gain.gain.setValueAtTime(0.3, now);
+                    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.15);
+                    osc.connect(gain); gain.connect(ctx.destination);
+                    osc.start(now); osc.stop(now + 0.15);
+                } else if (type === 'click') {
+                    const osc = ctx.createOscillator();
+                    const gain = ctx.createGain();
+                    osc.type = 'sine';
+                    osc.frequency.setValueAtTime(950, now);
+                    osc.frequency.exponentialRampToValueAtTime(400, now + 0.025);
+                    gain.gain.setValueAtTime(0.12, now);
+                    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.025);
+                    osc.connect(gain); gain.connect(ctx.destination);
+                    osc.start(now); osc.stop(now + 0.025);
+                } else if (type === 'boot') {
+                    const osc = ctx.createOscillator();
+                    const gain = ctx.createGain();
+                    osc.type = 'sawtooth';
+                    osc.frequency.setValueAtTime(60, now);
+                    osc.frequency.exponentialRampToValueAtTime(180, now + 1.5);
+                    gain.gain.setValueAtTime(0.01, now);
+                    gain.gain.linearRampToValueAtTime(0.1, now + 0.8);
+                    gain.gain.setValueAtTime(0.1, now + 2.2);
+                    gain.gain.exponentialRampToValueAtTime(0.001, now + 3.0);
+                    osc.connect(gain); gain.connect(ctx.destination);
+                    osc.start(now); osc.stop(now + 3.0);
+                } else if (type === 'shutdown') {
+                    const osc = ctx.createOscillator();
+                    const gain = ctx.createGain();
+                    osc.type = 'sawtooth';
+                    osc.frequency.setValueAtTime(120, now);
+                    osc.frequency.exponentialRampToValueAtTime(25, now + 1.2);
+                    gain.gain.setValueAtTime(0.1, now);
+                    gain.gain.exponentialRampToValueAtTime(0.001, now + 1.2);
+                    osc.connect(gain); gain.connect(ctx.destination);
+                    osc.start(now); osc.stop(now + 1.2);
+                }
+            } catch(e){}
+        }
+
+        const MODELS = {
+            'case': {
+                name: 'Корпус ATX', width: 320, height: 360,
+                svg: `<svg viewBox="0 0 320 360">
+                    <rect width="320" height="360" fill="#2d2d2d" stroke="#111" stroke-width="4" rx="2"/>
+                    <rect x="290" y="10" width="20" height="340" fill="#1a1a1a"/>
+                    <rect x="16" y="16" width="265" height="245" fill="rgba(0,0,0,0.4)" stroke="#444" stroke-width="2"/>
+                    <rect x="16" y="270" width="265" height="74" fill="#1f1f1f" stroke="#111" stroke-width="2"/>
+                    <text x="148" y="312" fill="#555" font-size="12" font-weight="bold" text-anchor="middle">POWER SUPPLY BAY</text>
+                    <circle cx="40" cy="30" r="2" fill="#b8860b"/><circle cx="210" cy="30" r="2" fill="#b8860b"/>
+                    <circle cx="40" cy="240" r="2" fill="#b8860b"/><circle cx="210" cy="240" r="2" fill="#b8860b"/>
+                </svg>`,
+                slots: [
+                    { id: 'mobo_mount', type: 'mobo', x: 36, y: 26, w: 180, h: 220, single: true },
+                    { id: 'psu_mount', type: 'psu', x: 26, y: 278, w: 130, h: 60, single: true }
+                ]
+            },
+            'mobo': {
+                name: 'Материнская плата (Ultra)', width: 180, height: 220,
+                svg: `<svg viewBox="0 0 180 220">
+                    <rect width="180" height="220" fill="#0f2410" stroke="#040b04" stroke-width="2"/>
+                    <path d="M 5 5 L 175 5 L 175 215 L 5 215 Z" fill="none" stroke="#1b4d1b" stroke-width="1"/>
+                    <path d="M10 10h30v40H10z M50 10h100v15H50z M10 60h40v140H10z M60 30h30v30H60z M100 30h50v20H100z M60 80h100v20H60z M60 110h40v40H60z M110 110h50v80H110z M20 120h30v80H20z" fill="#142c14" stroke="#1e461e"/>
+                    <path d="M 15 15 L 45 45 M 15 25 L 35 45 M 160 200 L 170 210 M 120 15 L 160 15 M 15 110 L 50 110 M 15 130 L 45 130 M 65 140 L 95 140 M 120 120 L 155 120 M 120 150 L 155 150 M 120 180 L 155 180" stroke="#2b6b2b" stroke-width="0.75" fill="none"/>
+                    
+                    <rect x="62" y="19" width="46" height="48" fill="#c0c0c0" stroke="#777" stroke-width="2"/>
+                    <rect x="65" y="22" width="40" height="42" fill="#111" stroke="#333"/>
+                    <path d="M 67 24 L 103 24 M 67 28 L 103 28 M 67 32 L 103 32 M 67 36 L 103 36 M 67 40 L 103 40 M 67 44 L 103 44 M 67 48 L 103 48 M 67 52 L 103 52 M 67 56 L 103 56 M 67 60 L 103 60" stroke="#444" stroke-width="0.5"/>
+                    <text x="85" y="15" fill="#aaa" font-size="5" text-anchor="middle">LGA1700 CPU</text>
+
+                    <rect x="20" y="80" width="140" height="7" fill="#1a1a1a" stroke="#444" stroke-width="1"/>
+                    <rect x="20" y="87" width="140" height="3" fill="#333"/>
+                    <rect x="20" y="98" width="140" height="7" fill="#1a1a1a" stroke="#444" stroke-width="1"/>
+                    <rect x="20" y="105" width="140" height="3" fill="#333"/>
+                    <rect x="15" y="79" width="5" height="17" fill="#bbb"/>
+                    <rect x="15" y="97" width="5" height="17" fill="#bbb"/>
+
+                    <rect x="135" y="118" width="28" height="8" fill="#111" stroke="#333"/>
+                    <circle cx="140" cy="144" r="1.5" fill="#ccc"/>
+
+                    <rect x="20" y="150" width="140" height="14" fill="#111" stroke="#444"/>
+                    <rect x="20" y="153" width="140" height="8" fill="#0a0a0a"/>
+                    <rect x="15" y="150" width="5" height="14" fill="#ccc"/>
+
+                    <rect x="120" y="170" width="40" height="40" fill="#333" stroke="#555"/>
+                    <path d="M 125 175 L 155 175 M 125 185 L 155 185 M 125 195 L 155 195 M 125 205 L 155 205" stroke="#222" stroke-width="2"/>
+
+                    <rect x="10" y="20" width="45" height="15" fill="#333" stroke="#555"/>
+                    <rect x="52" y="20" width="8" height="47" fill="#333" stroke="#555"/>
+
+                    <rect x="60" y="72" width="4" height="4" fill="#b8860b"/><rect x="68" y="72" width="4" height="4" fill="#b8860b"/><rect x="76" y="72" width="4" height="4" fill="#b8860b"/>
+                    <rect x="105" y="72" width="6" height="4" fill="#111"/><rect x="115" y="72" width="6" height="4" fill="#111"/>
+                    <circle cx="25" cy="65" r="3" fill="#222" stroke="#666"/>
+                    <circle cx="35" cy="65" r="3" fill="#222" stroke="#666"/>
+                    <circle cx="45" cy="65" r="3" fill="#222" stroke="#666"/>
+                    <rect x="30" y="120" width="8" height="6" fill="#111"/><rect x="42" y="120" width="8" height="6" fill="#111"/>
+                    <rect x="70" y="125" width="25" height="12" fill="#111" stroke="#444"/><text x="82" y="133" fill="#0ff" font-size="4" text-anchor="middle">BIOS</text>
+                    <rect x="25" y="180" width="12" height="16" fill="#111" stroke="#444"/>
+                    <circle cx="100" cy="200" r="5" fill="silver" stroke="#444"/>
+                    <text x="150" y="215" fill="#4f4" font-size="6">ATX_PRO</text>
+                </svg>`,
+                slots: [
+                    { id: 'cpu_socket', type: 'cpu', x: 67, y: 24, w: 36, h: 36, single: true },
+                    { id: 'ram_slot_1', type: 'ram', x: 25, y: 79, w: 130, h: 10, single: true },
+                    { id: 'ram_slot_2', type: 'ram', x: 25, y: 97, w: 130, h: 10, single: true },
+                    { id: 'pcie_slot', type: 'gpu', x: 25, y: 135, w: 130, h: 44, single: true },
+                    { id: 'm2_slot', type: 'ssd', x: 138, y: 119, w: 22, h: 24, single: true },
+                    { id: 'cooler_mount', type: 'cooler', x: 60, y: 18, w: 50, h: 50, single: true }
+                ]
+            },
+
+            'cpu_i3': {
+                key: 'cpu_i3', name: 'Intel Core i3', type: 'cpu', tdp: 60, level: 1, width: 36, height: 36,
+                svg: `<svg viewBox="0 0 36 36"><rect width="36" height="36" fill="#224722"/><rect x="2" y="2" width="32" height="32" fill="#1c3a1c"/><rect x="6" y="6" width="24" height="24" fill="#d9d9d9" stroke="#999" stroke-width="1" rx="1"/><text x="18" y="19" fill="#333" font-size="6" font-weight="bold" text-anchor="middle">INTEL</text><text x="18" y="26" fill="#333" font-size="5" text-anchor="middle">i3-12100F</text></svg>`
+            },
+            'cpu_i5': {
+                key: 'cpu_i5', name: 'Intel Core i5', type: 'cpu', tdp: 125, level: 2, width: 36, height: 36,
+                svg: `<svg viewBox="0 0 36 36"><rect width="36" height="36" fill="#224722"/><rect x="2" y="2" width="32" height="32" fill="#1c3a1c"/><rect x="6" y="6" width="24" height="24" fill="#d9d9d9" stroke="#999" stroke-width="1" rx="1"/><text x="18" y="19" fill="#333" font-size="6" font-weight="bold" text-anchor="middle">INTEL</text><text x="18" y="26" fill="#333" font-size="5" text-anchor="middle">i5-13600K</text></svg>`
+            },
+            'cpu_i9': {
+                key: 'cpu_i9', name: 'Intel Core i9', type: 'cpu', tdp: 253, level: 3, width: 36, height: 36,
+                svg: `<svg viewBox="0 0 36 36"><rect width="36" height="36" fill="#224722"/><rect x="2" y="2" width="32" height="32" fill="#1c3a1c"/><rect x="6" y="6" width="24" height="24" fill="#d9d9d9" stroke="#999" stroke-width="1" rx="1"/><text x="18" y="19" fill="#333" font-size="6" font-weight="bold" text-anchor="middle">INTEL</text><text x="18" y="26" fill="#333" font-size="5" text-anchor="middle">i9-13900K</text></svg>`
+            },
+
+            'cooler_stock': {
+                key: 'cooler_stock', name: 'Боксовый Кулер', type: 'cooler', cooling: 65, level: 1, width: 50, height: 50,
+                svg: `<svg viewBox="0 0 50 50"><circle cx="25" cy="25" r="23" fill="#ccc"/><circle cx="25" cy="25" r="21" fill="#111"/><path d="M 25 25 L 35 5 A 20 20 0 0 1 45 15 Z" fill="#222"/><path d="M 25 25 L 45 35 A 20 20 0 0 1 35 45 Z" fill="#222"/><path d="M 25 25 L 15 45 A 20 20 0 0 1 5 35 Z" fill="#222"/><path d="M 25 25 L 5 15 A 20 20 0 0 1 15 5 Z" fill="#222"/><circle cx="25" cy="25" r="10" fill="#000" stroke="#333"/></svg>`
+            },
+            'cooler_tower': {
+                key: 'cooler_tower', name: 'Башня (180W)', type: 'cooler', cooling: 180, level: 2, width: 50, height: 50,
+                svg: `<svg viewBox="0 0 50 50"><rect x="5" y="2" width="40" height="46" fill="#cccccc" stroke="#999" stroke-width="1"/><rect x="15" y="0" width="4" height="50" fill="#b87333"/><rect x="31" y="0" width="4" height="50" fill="#b87333"/><rect x="0" y="5" width="8" height="40" fill="#222"/><rect x="42" y="5" width="8" height="40" fill="#222"/></svg>`
+            },
+            'cooler_liquid': {
+                key: 'cooler_liquid', name: 'СВО Водяное', type: 'cooler', cooling: 320, level: 3, width: 50, height: 50,
+                svg: `<svg viewBox="0 0 50 50"><rect x="10" y="10" width="30" height="30" fill="#222" rx="2"/><circle cx="25" cy="25" r="10" fill="#111" stroke="#444" stroke-width="2"/><rect x="0" y="15" width="10" height="4" fill="#111"/><rect x="0" y="31" width="10" height="4" fill="#111"/></svg>`
+            },
+
+            'ram_8': {
+                name: '8GB DDR4', type: 'ram', gb: 8, width: 130, height: 10,
+                svg: `<svg viewBox="0 0 130 10"><rect width="130" height="10" fill="#111"/><rect x="2" y="1" width="126" height="8" fill="#333"/><rect x="10" y="2" width="15" height="6" fill="#1a1a1a"/><rect x="30" y="2" width="15" height="6" fill="#1a1a1a"/><rect x="50" y="2" width="15" height="6" fill="#1a1a1a"/><rect x="70" y="2" width="15" height="6" fill="#1a1a1a"/><rect x="90" y="2" width="15" height="6" fill="#1a1a1a"/><rect x="110" y="2" width="15" height="6" fill="#1a1a1a"/><text x="65" y="8" fill="#ccc" font-size="6" text-anchor="middle">8GB DDR4</text></svg>`
+            },
+            'ram_16': {
+                name: '16GB DDR4', type: 'ram', gb: 16, width: 130, height: 10,
+                svg: `<svg viewBox="0 0 130 10"><rect width="130" height="10" fill="#111"/><rect x="2" y="1" width="126" height="8" fill="#2d3748"/><rect x="10" y="2" width="15" height="6" fill="#1a202c"/><rect x="30" y="2" width="15" height="6" fill="#1a202c"/><rect x="50" y="2" width="15" height="6" fill="#1a202c"/><rect x="70" y="2" width="15" height="6" fill="#1a202c"/><rect x="90" y="2" width="15" height="6" fill="#1a202c"/><rect x="110" y="2" width="15" height="6" fill="#1a202c"/><text x="65" y="8" fill="#cbd5e0" font-size="6" text-anchor="middle">16GB DDR4</text></svg>`
+            },
+
+            'gpu_gtx': {
+                name: 'NVIDIA GTX 1650', type: 'gpu', vram: '4GB', width: 130, height: 44,
+                svg: `<svg viewBox="0 0 130 44"><rect width="130" height="44" fill="#222" stroke="#111" stroke-width="2"/><rect x="25" y="-4" width="70" height="4" fill="#b8860b"/><rect x="5" y="5" width="120" height="34" fill="#1a1a1a"/><circle cx="35" cy="22" r="14" fill="#0a0a0a" stroke="#333"/><circle cx="95" cy="22" r="14" fill="#0a0a0a" stroke="#333"/><text x="65" y="24" fill="#fff" font-size="7" font-weight="bold" text-anchor="middle">NVIDIA</text></svg>`,
+                ports: [{ id: 'gpu_port', x: 0, y: 22 }]
+            },
+            'gpu_rtx3060': {
+                name: 'NVIDIA RTX 3060', type: 'gpu', vram: '12GB', width: 130, height: 44,
+                svg: `<svg viewBox="0 0 130 44"><rect width="130" height="44" fill="#222" stroke="#111" stroke-width="2"/><rect x="25" y="-4" width="70" height="4" fill="#b8860b"/><rect x="5" y="5" width="120" height="34" fill="#111"/><circle cx="35" cy="22" r="14" fill="#0a0a0a" stroke="#444"/><circle cx="95" cy="22" r="14" fill="#0a0a0a" stroke="#444"/><text x="65" y="24" fill="#ccc" font-size="7" font-weight="bold" text-anchor="middle">RTX 3060</text></svg>`,
+                ports: [{ id: 'gpu_port', x: 0, y: 22 }]
+            },
+
+            'psu_450': {
+                name: 'БП 450W', type: 'psu', watt: 450, width: 130, height: 60,
+                svg: `<svg viewBox="0 0 130 60"><rect width="130" height="60" fill="#2a2a2a" stroke="#111" stroke-width="2"/><circle cx="35" cy="30" r="22" fill="#111"/><circle cx="35" cy="30" r="18" fill="none" stroke="#444" stroke-width="1.5"/><circle cx="35" cy="30" r="12" fill="none" stroke="#444" stroke-width="1.5"/><rect x="65" y="10" width="55" height="40" fill="#ddd"/><text x="92" y="25" fill="#000" font-size="10" font-weight="bold" text-anchor="middle">450W</text></svg>`
+            },
+            'psu_650': {
+                name: 'БП 650W', type: 'psu', watt: 650, width: 130, height: 60,
+                svg: `<svg viewBox="0 0 130 60"><rect width="130" height="60" fill="#222" stroke="#111" stroke-width="2"/><circle cx="35" cy="30" r="22" fill="#0a0a0a"/><circle cx="35" cy="30" r="18" fill="none" stroke="#333" stroke-width="1.5"/><circle cx="35" cy="30" r="12" fill="none" stroke="#333" stroke-width="1.5"/><rect x="65" y="10" width="55" height="40" fill="#ccc"/><text x="92" y="25" fill="#000" font-size="10" font-weight="bold" text-anchor="middle">650W</text><text x="92" y="35" fill="#333" font-size="5" text-anchor="middle">80+ BRONZE</text></svg>`
+            },
+
+            'ssd_512': {
+                name: '512GB M.2 SSD', type: 'ssd', gb: 512, width: 16, height: 24,
+                svg: `<svg viewBox="0 0 16 24"><rect width="16" height="24" fill="#1f381f"/><rect x="2" y="2" width="12" height="8" fill="#111"/><rect x="2" y="12" width="12" height="10" fill="#111"/><circle cx="8" cy="23" r="1" fill="#fff"/><text x="8" y="7" fill="#555" font-size="3" text-anchor="middle">NVMe</text></svg>`
+            },
+
+            'monitor': {
+                name: 'Монитор', width: 240, height: 120,
+                svg: `<svg viewBox="0 0 240 120">
+                    <rect x="0" y="0" width="240" height="120" fill="#1a1a1a" stroke="#111" stroke-width="2" rx="4"/>
+                    <rect x="4" y="4" width="232" height="112" fill="#050505"/>
+                </svg>`,
+                ports: [{ id: 'mon_port', x: 120, y: 116 }]
+            },
+            
+            'paste': {
+                name: 'Термопаста MX-4', width: 90, height: 28,
+                svg: `<svg viewBox="0 0 90 28">
+                    <rect x="5" y="12" width="20" height="4" fill="#ccc"/>
+                    <rect x="2" y="8" width="4" height="12" fill="#666"/>
+                    <rect x="25" y="6" width="50" height="16" fill="#e6e6e6" stroke="#999" stroke-width="1"/>
+                    <rect x="30" y="6" width="35" height="16" fill="#333"/>
+                    <text x="47" y="15" fill="#fff" font-size="6" font-weight="bold" text-anchor="middle">MX-4</text>
+                    <polygon points="75,8 85,12 85,16 75,20" fill="#ccc"/>
+                    <rect x="85" y="13" width="5" height="2" fill="#666"/>
+                </svg>`
+            }
+        };
+
+        let camera = { x: 0, y: 0, scale: 0.85 };
+        let isDraggingCanvas = false, lastTouch = { x: 0, y: 0 }, initialPinchDist = 0, initialScale = 0.85;
+        let entities = [], draggedEntity = null, dragOffset = { x: 0, y: 0 }, entityIdCounter = 0;
+        let isConnectMode = false, isThermalInspect = false, selectedPort = null, wires = [];
+        let isPcPoweredOn = false, cpuTemperature = 35, gpuTemperature = 40, thermalInterval = null;
+        let installedApps = ['mycomputer', 'taskmgr', 'calc', 'appstore'];
+        let wasDragged = false, startPos = {x:0, y:0}, lastPointerPos = {x:0, y:0};
+
+        function init() {
+            if (!autoLoad()) {
+                centerCamera();
+                initFixedMonitors();
+            }
+            renderInventory();
+            
+            document.getElementById('btn-connect').addEventListener('click', toggleConnectMode);
+            document.getElementById('btn-temp').addEventListener('click', toggleThermalInspect);
+            document.getElementById('btn-clear-all').addEventListener('click', showClearConfirm);
+
+            const vp = document.getElementById('viewport');
+            vp.addEventListener('touchstart', handleTouchStart, {passive: false});
+            vp.addEventListener('touchmove', handleTouchMove, {passive: false});
+            vp.addEventListener('touchend', handleTouchEnd, {passive: false});
+            vp.addEventListener('touchcancel', handleTouchEnd, {passive: false});
+
+            vp.addEventListener('mousedown', handleMouseDown);
+            window.addEventListener('mousemove', handleMouseMove);
+            window.addEventListener('mouseup', handleMouseUp);
+            vp.addEventListener('wheel', handleWheel, {passive: false});
+            window.addEventListener('resize', clampCamera);
+            window.addEventListener('beforeunload', autoSave);
+
+            updateGlobalHighlights();
+        }
+
+        function centerCamera() {
+            camera.scale = 0.85;
+            camera.x = (window.innerWidth - 2000 * camera.scale) / 2;
+            camera.y = (window.innerHeight - 2000 * camera.scale) / 2;
+            clampCamera();
+            updateCanvasTransform();
+        }
+
+        function clampCamera() {
+            const canvasW = 2000 * camera.scale;
+            const canvasH = 2000 * camera.scale;
+            const viewW = window.innerWidth;
+            const viewH = window.innerHeight;
+
+            const minX = viewW - canvasW - 100;
+            const maxX = 100;
+            const minY = viewH - canvasH - 100;
+            const maxY = 100;
+
+            camera.x = Math.max(minX, Math.min(maxX, camera.x));
+            camera.y = Math.max(minY, Math.min(maxY, camera.y));
+            updateCanvasTransform();
+        }
+
+        function initFixedMonitors() {
+            const positions = [
+                { x: 380, y: 450 },
+                { x: 880, y: 450 },
+                { x: 1380, y: 450 }
+            ];
+
+            positions.forEach(pos => {
+                const model = MODELS['monitor'];
+                const node = document.createElement('div');
+                node.className = 'part fixed-monitor';
+                node.setAttribute('data-type', 'monitor');
+                node.innerHTML = model.svg;
+                node.style.width = model.width + 'px';
+                node.style.height = model.height + 'px';
+                node.style.zIndex = 30;
+
+                const entity = {
+                    id: ++entityIdCounter,
+                    modelKey: 'monitor',
+                    type: 'monitor',
+                    node,
+                    x: pos.x,
+                    y: pos.y,
+                    parent: null,
+                    isFixed: true,
+                    slotId: null
+                };
+
+                const screenOverlay = document.createElement('div');
+                screenOverlay.className = 'monitor-screen-overlay';
+                screenOverlay.innerHTML = `<div style="width:100%; height:100%; background:#0a0a0a; display:flex; align-items:center; justify-content:center;"><div style="color:#666; font-weight:600; font-size:10px; letter-spacing:1px;">NO SIGNAL</div></div>`;
+
+                const onScreenClick = (e) => {
+                    e.stopPropagation();
+                    if (wasDragged) return;
+                    if (isConnectMode) return;
+                    if (isThermalInspect) { inspectEntityThermal(entity); return; }
+                    
+                    const pcCase = entities.find(ev => ev.type === 'case');
+                    const gpu = pcCase ? getChildByType(getChildByType(pcCase, 'mobo'), 'gpu') : null;
+                    let isThisConnected = false;
+                    if (isPcPoweredOn && gpu) {
+                        isThisConnected = wires.some(w => 
+                            (w.from.ent.id === gpu.id && w.to.ent.id === entity.id) ||
+                            (w.from.ent.id === entity.id && w.to.ent.id === gpu.id)
+                        );
+                    }
+
+                    if (!isPcPoweredOn) {
+                        showToast("Сначала соберите и включите ПК!", true);
+                    } else if (!isThisConnected) {
+                        showToast("Нет сигнала! Монитор не подключен к видеокарте.", true);
+                    } else {
+                        startOSBootSequence();
+                    }
+                };
+
+                screenOverlay.addEventListener('click', onScreenClick);
+                screenOverlay.addEventListener('touchend', (e) => { 
+                    if (wasDragged) { e.stopPropagation(); e.preventDefault(); return; }
+                    e.stopPropagation(); 
+                    onScreenClick(e); 
+                }, {passive: false});
+
+                node.appendChild(screenOverlay);
+                document.getElementById('canvas').appendChild(node);
+                entities.push(entity);
+                updateEntityPosition(entity);
+            });
+            autoSave();
+        }
+
+        function autoSave() {
+            try {
+                const serializableEntities = entities.map(e => ({
+                    id: e.id,
+                    modelKey: e.modelKey,
+                    type: e.type,
+                    x: e.x,
+                    y: e.y,
+                    parentId: e.parent ? e.parent.id : null,
+                    slotId: e.slotId || null,
+                    hasPaste: !!e.hasPaste,
+                    isFixed: !!e.isFixed,
+                    occupiedSlots: e.occupiedSlots || {}
+                }));
+
+                const serializableWires = wires.map(w => ({
+                    fromEntId: w.from.ent.id,
+                    fromPortId: w.from.port.id,
+                    toEntId: w.to.ent.id,
+                    toPortId: w.to.port.id
+                }));
+
+                const data = {
+                    entities: serializableEntities,
+                    wires: serializableWires,
+                    entityIdCounter,
+                    installedApps,
+                    camera: { x: camera.x, y: camera.y, scale: camera.scale }
+                };
+
+                localStorage.setItem('pc_builder_autosave', JSON.stringify(data));
+            } catch(e) {}
+        }
+
+        function autoLoad() {
+            const raw = localStorage.getItem('pc_builder_autosave');
+            if (!raw) return false;
+            try {
+                const data = JSON.parse(raw);
+                if (!data.entities || !Array.isArray(data.entities)) return false;
+
+                if (data.installedApps && Array.isArray(data.installedApps)) {
+                    installedApps = data.installedApps;
+                }
+
+                if (data.camera) {
+                    camera.x = data.camera.x;
+                    camera.y = data.camera.y;
+                    camera.scale = data.camera.scale;
+                    clampCamera();
+                } else {
+                    centerCamera();
+                }
+
+                document.getElementById('canvas').querySelectorAll('.part').forEach(n => n.remove());
+                entities = [];
+                wires = [];
+                entityIdCounter = data.entityIdCounter || 0;
+
+                const entityMap = {};
+
+                data.entities.forEach(item => {
+                    const model = MODELS[item.modelKey];
+                    if (!model) return;
+
+                    const node = document.createElement('div');
+                    node.className = 'part' + (item.isFixed ? ' fixed-monitor' : '');
+                    node.setAttribute('data-type', model.type || item.modelKey);
+                    node.innerHTML = model.svg;
+                    node.style.width = model.width + 'px';
+                    node.style.height = model.height + 'px';
+                    node.style.zIndex = getBaseZIndex(model.type || item.modelKey);
+
+                    const entity = {
+                        id: item.id,
+                        modelKey: item.modelKey,
+                        type: model.type || item.modelKey,
+                        node,
+                        x: item.x,
+                        y: item.y,
+                        parent: null,
+                        hasPaste: item.hasPaste,
+                        isFixed: !!item.isFixed,
+                        slotId: item.slotId,
+                        occupiedSlots: item.occupiedSlots || {}
+                    };
+
+                    if (item.modelKey === 'case') {
+                        const pwrBtn = document.createElement('div');
+                        pwrBtn.className = 'power-btn';
+                        pwrBtn.setAttribute('title', 'Вкл/Выкл ПК');
+                        const triggerPower = (e) => {
+                            e.stopPropagation(); e.preventDefault();
+                            if (wasDragged) return;
+                            tryBootPC(node, pwrBtn);
+                        };
+                        pwrBtn.addEventListener('click', triggerPower);
+                        pwrBtn.addEventListener('touchend', triggerPower, {passive: false});
+                        node.appendChild(pwrBtn);
+                    }
+
+                    if (item.modelKey === 'monitor') {
+                        const screenOverlay = document.createElement('div');
+                        screenOverlay.className = 'monitor-screen-overlay';
+                        screenOverlay.innerHTML = `<div style="width:100%; height:100%; background:#0a0a0a; display:flex; align-items:center; justify-content:center;"><div style="color:#666; font-weight:600; font-size:10px; letter-spacing:1px;">NO SIGNAL</div></div>`;
+                        const onScreenClick = (e) => {
+                            e.stopPropagation();
+                            if (wasDragged) return;
+                            if (isConnectMode) return;
+                            if (isThermalInspect) { inspectEntityThermal(entity); return; }
+                            
+                            const pcCase = entities.find(ev => ev.type === 'case');
+                            const gpu = pcCase ? getChildByType(getChildByType(pcCase, 'mobo'), 'gpu') : null;
+                            let isThisConnected = false;
+                            if (isPcPoweredOn && gpu) {
+                                isThisConnected = wires.some(w => 
+                                    (w.from.ent.id === gpu.id && w.to.ent.id === entity.id) ||
+                                    (w.from.ent.id === entity.id && w.to.ent.id === gpu.id)
+                                );
+                            }
+
+                            if (!isPcPoweredOn) {
+                                showToast("Сначала соберите и включите ПК!", true);
+                            } else if (!isThisConnected) {
+                                showToast("Нет сигнала! Монитор не подключен к видеокарте.", true);
+                            } else {
+                                startOSBootSequence();
+                            }
+                        };
+                        screenOverlay.addEventListener('click', onScreenClick);
+                        screenOverlay.addEventListener('touchend', (e) => { 
+                            if (wasDragged) { e.stopPropagation(); e.preventDefault(); return; }
+                            e.stopPropagation(); 
+                            onScreenClick(e); 
+                        }, {passive: false});
+                        node.appendChild(screenOverlay);
+                    }
+
+                    if (item.hasPaste && item.type === 'cpu') {
+                        node.children[0].innerHTML += `<circle cx="18" cy="18" r="6" fill="#888"/>`;
+                    }
+
+                    entityMap[item.id] = entity;
+                    entities.push(entity);
+
+                    if (!item.isFixed) {
+                        node.addEventListener('touchstart', (e) => startDragEntity(e, entity), {passive: false});
+                        node.addEventListener('mousedown', (e) => startDragEntity(e, entity));
+                    }
+                });
+
+                data.entities.forEach(item => {
+                    const ent = entityMap[item.id];
+                    if (!ent) return;
+                    if (item.parentId && entityMap[item.parentId]) {
+                        ent.parent = entityMap[item.parentId];
+                        ent.node.classList.add('snapped');
+                        ent.parent.node.appendChild(ent.node);
+                    } else {
+                        document.getElementById('canvas').appendChild(ent.node);
+                    }
+                    updateEntityPosition(ent);
+                });
+
+                if (data.wires && Array.isArray(data.wires)) {
+                    data.wires.forEach(w => {
+                        const fromEnt = entityMap[w.fromEntId];
+                        const toEnt = entityMap[w.toEntId];
+                        if (fromEnt && toEnt) {
+                            const fromModel = MODELS[fromEnt.modelKey];
+                            const toModel = MODELS[toEnt.modelKey];
+                            const fromPort = fromModel.ports ? fromModel.ports.find(p => p.id === w.fromPortId) : null;
+                            const toPort = toModel.ports ? toModel.ports.find(p => p.id === w.toPortId) : null;
+                            if (fromPort && toPort) {
+                                wires.push({
+                                    from: { ent: fromEnt, port: fromPort },
+                                    to: { ent: toEnt, port: toPort }
+                                });
+                            }
+                        }
+                    });
+                    updateWires();
+                }
+
+                updateGlobalHighlights();
+                if (isPcPoweredOn) updateMonitorsDisplay();
+                return true;
+            } catch(e) {
+                console.error(e);
+                return false;
+            }
+        }
+
+        function showClearConfirm() {
+            playSound('click');
+            document.getElementById('confirm-modal').classList.add('active');
+        }
+
+        function closeClearConfirm() {
+            playSound('click');
+            document.getElementById('confirm-modal').classList.remove('active');
+        }
+
+        function performClearCanvas() {
+            playSound('trash');
+            closeClearConfirm();
+            if (isPcPoweredOn) shutdownPC("Очистка холста");
+
+            const toDelete = entities.filter(e => !e.isFixed);
+            toDelete.forEach(ent => {
+                if (ent.node && ent.node.parentNode) ent.node.parentNode.removeChild(ent.node);
+            });
+
+            entities = entities.filter(e => e.isFixed);
+            wires = [];
+            updateWires();
+
+            updateGlobalHighlights();
+
+            document.querySelectorAll('.monitor-screen-overlay').forEach(overlay => {
+                overlay.innerHTML = `<div style="width:100%; height:100%; background:#0a0a0a; display:flex; align-items:center; justify-content:center;"><div style="color:#666; font-weight:600; font-size:10px; letter-spacing:1px;">NO SIGNAL</div></div>`;
+            });
+
+            autoSave();
+            showToast("Холст очищен!");
+        }
+
+        function toggleThermalInspect() {
+            playSound('click');
+            isThermalInspect = !isThermalInspect;
+            const btn = document.getElementById('btn-temp');
+            if (isThermalInspect) {
+                btn.classList.add('active');
+                showToast("РЕЖИМ ТЕРМОМЕТРА: Кликните по детали");
+            } else {
+                btn.classList.remove('active');
+            }
+        }
+
+        function renderInventory() {
+            const inv = document.getElementById('inventory');
+            inv.innerHTML = '';
+            for (const key in MODELS) {
+                if (key === 'monitor') continue; 
+                const item = MODELS[key];
+                const div = document.createElement('div');
+                div.className = 'inv-item';
+                div.innerHTML = `${item.svg}<span>${item.name}</span>`;
+                
+                let isScrolling = false, sx = 0, sy = 0;
+                div.addEventListener('pointerdown', (e) => {
+                    sx = e.clientX; sy = e.clientY; isScrolling = false;
+                    div.setPointerCapture(e.pointerId);
+                });
+                div.addEventListener('pointermove', (e) => {
+                    if (Math.hypot(e.clientX - sx, e.clientY - sy) > 5) isScrolling = true;
+                });
+                div.addEventListener('pointerup', (e) => {
+                    div.releasePointerCapture(e.pointerId);
+                    if (!isScrolling && !isConnectMode) spawnEntity(key);
+                });
+                inv.appendChild(div);
+            }
+        }
+
+        function showToast(msg, isError = false) {
+            const t = document.getElementById('toast');
+            t.textContent = msg;
+            t.className = isError ? 'error' : '';
+            t.style.opacity = 1;
+            setTimeout(() => t.style.opacity = 0, 3000);
+        }
+
+        function getBaseZIndex(type) {
+            if (type === 'monitor') return 30;
+            if (type === 'case') return 10;
+            return 20;
+        }
+
+        function spawnEntity(modelKey) {
+            playSound('click');
+            const model = MODELS[modelKey];
+            const node = document.createElement('div');
+            node.className = 'part';
+            node.setAttribute('data-type', model.type || modelKey);
+            node.innerHTML = model.svg;
+            node.style.width = model.width + 'px';
+            node.style.height = model.height + 'px';
+            node.style.zIndex = getBaseZIndex(model.type || modelKey);
+
+            const cx = (-camera.x + window.innerWidth / 2) / camera.scale;
+            const cy = (-camera.y + (window.innerHeight - 110) / 2) / camera.scale;
+
+            const entity = {
+                id: ++entityIdCounter, modelKey, type: model.type || modelKey, node,
+                x: Math.max(50, Math.min(1850 - model.width, cx - model.width / 2)),
+                y: Math.max(50, Math.min(1850 - model.height, cy - model.height / 2)),
+                parent: null, hasPaste: false, slotId: null, isFixed: false
+            };
+
+            if (modelKey === 'case') {
+                const pwrBtn = document.createElement('div');
+                pwrBtn.className = 'power-btn';
+                pwrBtn.setAttribute('title', 'Вкл/Выкл ПК');
+                
+                const triggerPower = (e) => {
+                    e.stopPropagation(); e.preventDefault();
+                    if (wasDragged) return;
+                    tryBootPC(node, pwrBtn);
+                };
+                pwrBtn.addEventListener('click', triggerPower);
+                pwrBtn.addEventListener('touchend', triggerPower, {passive: false});
+                node.appendChild(pwrBtn);
+            }
+
+            document.getElementById('canvas').appendChild(node);
+            entities.push(entity);
+            updateEntityPosition(entity);
+            updateGlobalHighlights();
+            autoSave();
+            
+            node.addEventListener('touchstart', (e) => startDragEntity(e, entity), {passive: false});
+            node.addEventListener('mousedown', (e) => startDragEntity(e, entity));
+        }
+
+        function updateEntityPosition(ent) {
+            ent.x = Math.max(0, Math.min(2000 - parseInt(ent.node.style.width || 100), ent.x));
+            ent.y = Math.max(0, Math.min(2000 - parseInt(ent.node.style.height || 100), ent.y));
+
+            ent.node.style.left = ent.x + 'px';
+            ent.node.style.top = ent.y + 'px';
+            if (!draggedEntity || draggedEntity.id !== ent.id) {
+                if (!ent.parent) ent.node.style.zIndex = getBaseZIndex(ent.type);
+            }
+            if (isConnectMode) drawPorts(); 
+            updateWires();
+            updateGlobalHighlights();
+        }
+
+        function updateCanvasTransform() {
+            document.getElementById('canvas').style.transform = `translate(${camera.x}px, ${camera.y}px) scale(${camera.scale})`;
+        }
+
+        function startDragEntity(e, entity) {
+            if (entity.isFixed) return;
+            if (isThermalInspect) { e.stopPropagation(); inspectEntityThermal(entity); return; }
+            if (isConnectMode || (e.touches && e.touches.length > 1)) return;
+            if (e.target.closest('.power-btn')) return;
+
+            e.preventDefault(); e.stopPropagation();
+            draggedEntity = entity;
+            
+            const clientX = e.touches ? e.touches[0].clientX : e.clientX;
+            const clientY = e.touches ? e.touches[0].clientY : e.clientY;
+
+            wasDragged = false;
+            startPos = { x: clientX, y: clientY };
+
+            if (entity.parent) {
+                const globalPos = getGlobalPos(entity);
+                entity.x = globalPos.x; entity.y = globalPos.y;
+                delete entity.parent.occupiedSlots[entity.slotId];
+                entity.parent = null; entity.slotId = null;
+                entity.node.classList.remove('snapped');
+                document.getElementById('canvas').appendChild(entity.node);
+                updateEntityPosition(entity);
+                checkSystemIntegrity();
+            }
+
+            const rect = entity.node.getBoundingClientRect();
+            dragOffset.x = (clientX - rect.left) / camera.scale;
+            dragOffset.y = (clientY - rect.top) / camera.scale;
+            entity.node.style.zIndex = 1000;
+
+            const trashBtn = document.getElementById('btn-trash');
+            if (trashBtn) trashBtn.classList.add('visible');
+            updateGlobalHighlights();
+        }
+
+        function inspectEntityThermal(ent) {
+            const m = MODELS[ent.modelKey];
+            if (ent.type === 'cpu') { showToast(`[ЦП]: ${m.name} | TDP: ${m.tdp}W | Темп: ${Math.round(cpuTemperature)}°C`); } 
+            else if (ent.type === 'cooler') { showToast(`[Кулер]: ${m.name} | Отвод: ${m.cooling}W`); } 
+            else if (ent.type === 'gpu') { showToast(`[GPU]: ${m.name} | Темп: ${isPcPoweredOn ? Math.round(gpuTemperature) : 24}°C`); } 
+            else { showToast(`[Деталь]: ${m.name} | Темп: ${isPcPoweredOn ? '32°C' : '22°C'}`); }
+        }
+
+        function updateGlobalHighlights() {
+            removeHighlights();
+            entities.forEach(target => {
+                const model = MODELS[target.modelKey];
+                if (!model.slots) return;
+                model.slots.forEach(slot => {
+                    target.occupiedSlots = target.occupiedSlots || {};
+                    if (slot.single && target.occupiedSlots[slot.id]) return; 
+                    
+                    const hl = document.createElement('div');
+                    const isMatching = draggedEntity && (draggedEntity.type === slot.type);
+                    hl.className = 'slot-highlight' + (isMatching ? ' active-match' : '');
+                    
+                    const tPos = getGlobalPos(target);
+                    hl.style.left = (tPos.x + slot.x) + 'px';
+                    hl.style.top = (tPos.y + slot.y) + 'px';
+                    hl.style.width = slot.w + 'px';
+                    hl.style.height = slot.h + 'px';
+                    document.getElementById('canvas').appendChild(hl);
+                });
+            });
+        }
+
+        function removeHighlights() { document.querySelectorAll('.slot-highlight').forEach(el => el.remove()); }
+
+        function checkTrashHover(clientX, clientY) {
+            const trashBtn = document.getElementById('btn-trash');
+            if (!trashBtn || !draggedEntity) return false;
+            const rect = trashBtn.getBoundingClientRect();
+            const isInside = (clientX >= rect.left && clientX <= rect.right && clientY >= rect.top && clientY <= rect.bottom);
+            if (isInside) trashBtn.classList.add('drag-over'); else trashBtn.classList.remove('drag-over');
+            return isInside;
+        }
+
+        function handleTouchStart(e) {
+            if (e.target.closest('.btn') || e.target.closest('#inventory') || e.target.closest('.power-btn') || e.target.closest('.port-node') || e.target.closest('#os-modal') || e.target.closest('#confirm-modal')) return;
+            if (e.touches.length === 1 && !draggedEntity && !isConnectMode) {
+                isDraggingCanvas = true;
+                lastTouch.x = e.touches[0].clientX; lastTouch.y = e.touches[0].clientY;
+                lastPointerPos.x = e.touches[0].clientX; lastPointerPos.y = e.touches[0].clientY;
+            } else if (e.touches.length >= 2) {
+                if (draggedEntity) {
+                    handleReleaseEntity(lastPointerPos.x, lastPointerPos.y);
+                }
+                isDraggingCanvas = false;
+                initialPinchDist = Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY);
+                initialScale = camera.scale;
+            }
+        }
+
+        function handleTouchMove(e) {
+            if (isConnectMode) return;
+            if (e.touches.length === 1) {
+                lastPointerPos.x = e.touches[0].clientX;
+                lastPointerPos.y = e.touches[0].clientY;
+            }
+            if (draggedEntity && e.touches.length === 1) {
+                e.preventDefault();
+                draggedEntity.x = (lastPointerPos.x - camera.x) / camera.scale - dragOffset.x;
+                draggedEntity.y = (lastPointerPos.y - camera.y) / camera.scale - dragOffset.y;
+                updateEntityPosition(draggedEntity);
+                checkTrashHover(lastPointerPos.x, lastPointerPos.y);
+                if (Math.hypot(lastPointerPos.x - startPos.x, lastPointerPos.y - startPos.y) > 5) wasDragged = true;
+            } else if (isDraggingCanvas && e.touches.length === 1) {
+                e.preventDefault();
+                camera.x += e.touches[0].clientX - lastTouch.x; camera.y += e.touches[0].clientY - lastTouch.y;
+                lastTouch.x = e.touches[0].clientX; lastTouch.y = e.touches[0].clientY;
+                clampCamera();
+            } else if (e.touches.length >= 2 && initialPinchDist > 0) {
+                e.preventDefault();
+                const curDist = Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY);
+                let newScale = Math.max(0.4, Math.min(initialScale * (curDist / initialPinchDist), 2.0));
+                const cx = (e.touches[0].clientX + e.touches[1].clientX) / 2 - document.getElementById('viewport').getBoundingClientRect().left;
+                const cy = (e.touches[0].clientY + e.touches[1].clientY) / 2 - document.getElementById('viewport').getBoundingClientRect().top;
+                camera.x = cx - (cx - camera.x) * (newScale / camera.scale);
+                camera.y = cy - (cy - camera.y) * (newScale / camera.scale);
+                camera.scale = newScale; 
+                clampCamera();
+            }
+        }
+
+        function handleTouchEnd(e) {
+            if (e.touches.length < 2) initialPinchDist = 0;
+            if (e.touches.length === 0) isDraggingCanvas = false;
+            if (draggedEntity) {
+                if (e.changedTouches && e.changedTouches.length > 0) {
+                    lastPointerPos.x = e.changedTouches[0].clientX;
+                    lastPointerPos.y = e.changedTouches[0].clientY;
+                }
+                handleReleaseEntity(lastPointerPos.x, lastPointerPos.y);
+            }
+        }
+
+        function handleMouseDown(e) {
+            if (e.target.closest('.btn') || e.target.closest('#inventory') || e.target.closest('.power-btn') || e.target.closest('.port-node') || isConnectMode || e.target.closest('#os-modal') || e.target.closest('#confirm-modal')) return;
+            if (!draggedEntity) { isDraggingCanvas = true; lastTouch.x = e.clientX; lastTouch.y = e.clientY; }
+        }
+
+        function handleMouseMove(e) {
+            if (isConnectMode) return;
+            lastPointerPos.x = e.clientX; lastPointerPos.y = e.clientY;
+            if (draggedEntity) {
+                draggedEntity.x = (e.clientX - camera.x) / camera.scale - dragOffset.x;
+                draggedEntity.y = (e.clientY - camera.y) / camera.scale - dragOffset.y;
+                updateEntityPosition(draggedEntity);
+                checkTrashHover(e.clientX, e.clientY);
+                if (Math.hypot(e.clientX - startPos.x, e.clientY - startPos.y) > 5) wasDragged = true;
+            } else if (isDraggingCanvas) {
+                camera.x += e.clientX - lastTouch.x; camera.y += e.clientY - lastTouch.y;
+                lastTouch.x = e.clientX; lastTouch.y = e.clientY;
+                clampCamera();
+            }
+        }
+
+        function handleMouseUp(e) {
+            isDraggingCanvas = false;
+            if (draggedEntity) {
+                const clientX = e ? e.clientX : lastPointerPos.x;
+                const clientY = e ? e.clientY : lastPointerPos.y;
+                handleReleaseEntity(clientX, clientY);
+            }
+        }
+
+        function handleReleaseEntity(clientX, clientY) {
+            if (!draggedEntity) return;
+
+            const trashBtn = document.getElementById('btn-trash');
+            const isTrash = checkTrashHover(clientX, clientY);
+
+            const targetEnt = draggedEntity;
+            draggedEntity = null;
+
+            if (isTrash) { 
+                deleteEntity(targetEnt); 
+                showToast("Деталь утилизирована!"); 
+            } else {
+                checkSnap(targetEnt);
+                targetEnt.node.style.zIndex = getBaseZIndex(targetEnt.type);
+            }
+
+            if (trashBtn) trashBtn.classList.remove('visible', 'drag-over');
+            updateGlobalHighlights();
+            autoSave();
+            setTimeout(() => { wasDragged = false; }, 150);
+        }
+
+        function deleteEntity(ent) {
+            if (ent.isFixed) return;
+            playSound('trash');
+            if (draggedEntity && draggedEntity.id === ent.id) {
+                draggedEntity = null;
+            }
+            wires = wires.filter(w => w.from.ent.id !== ent.id && w.to.ent.id !== ent.id);
+            updateWires();
+            if (ent.parent && ent.parent.occupiedSlots && ent.slotId) delete ent.parent.occupiedSlots[ent.slotId];
+            if (ent.node && ent.node.parentNode) ent.node.parentNode.removeChild(ent.node);
+            entities.forEach(child => { if (child.parent && child.parent.id === ent.id) deleteEntity(child); });
+            entities = entities.filter(e => e.id !== ent.id);
+            checkSystemIntegrity();
+            updateGlobalHighlights();
+            autoSave();
+        }
+
+        function handleWheel(e) {
+            e.preventDefault();
+            let newScale = Math.max(0.4, Math.min(camera.scale * (e.deltaY > 0 ? 0.9 : 1.1), 2.0));
+            const vpRect = document.getElementById('viewport').getBoundingClientRect();
+            const cx = e.clientX - vpRect.left, cy = e.clientY - vpRect.top;
+            camera.x = cx - (cx - camera.x) * (newScale / camera.scale);
+            camera.y = cy - (cy - camera.y) * (newScale / camera.scale);
+            camera.scale = newScale; 
+            clampCamera();
+        }
+
+        function checkSnap(activeEnt) {
+            if (activeEnt.type === 'paste') {
+                for (let target of entities) {
+                    if (target.type === 'cpu') {
+                        const pPos = getGlobalPos(activeEnt), tPos = getGlobalPos(target);
+                        if (Math.hypot((pPos.x+45) - (tPos.x+18), (pPos.y+14) - (tPos.y+18)) < 55 * camera.scale) {
+                            if (target.hasPaste) { showToast("Термопаста уже была нанесена!", true); return; }
+                            target.hasPaste = true;
+                            target.node.children[0].innerHTML += `<circle cx="18" cy="18" r="6" fill="#888"/>`;
+                            playSound('snap');
+                            showToast("Термопаста нанесена!");
+                            activeEnt.node.remove(); entities = entities.filter(e => e.id !== activeEnt.id);
+                            updateGlobalHighlights();
+                            autoSave();
+                            return;
+                        }
+                    }
+                } return;
+            }
+            for (let target of entities) {
+                if (target.id === activeEnt.id) continue;
+                const model = MODELS[target.modelKey];
+                if (!model.slots) continue;
+                for (let slot of model.slots) {
+                    if (slot.type !== activeEnt.type) continue;
+                    target.occupiedSlots = target.occupiedSlots || {};
+                    if (slot.single && target.occupiedSlots[slot.id]) continue;
+                    if (activeEnt.type === 'cooler' && target.type === 'mobo') {
+                        const cpu = getChildByType(target, 'cpu');
+                        if (!cpu) { showToast("Сначала установите процессор!", true); return; }
+                        if (!cpu.hasPaste) { showToast("Ошибка: Нет термопасты!", true); return; }
+                    }
+                    const tPos = getGlobalPos(target);
+                    const sX = tPos.x + slot.x, sY = tPos.y + slot.y;
+                    if (Math.hypot(activeEnt.x - sX, activeEnt.y - sY) < 60) {
+                        target.occupiedSlots[slot.id] = activeEnt.id;
+                        snapToSlot(activeEnt, target, slot);
+                        playSound('snap');
+                        showToast(`Компонент установлен`);
+                        updateGlobalHighlights();
+                        autoSave();
+                        return;
+                    }
+                }
+            }
+        }
+
+        function snapToSlot(child, parent, slot) {
+            child.parent = parent; child.slotId = slot.id;
+            child.x = slot.x; child.y = slot.y;
+            parent.node.appendChild(child.node);
+            child.node.classList.add('snapped');
+            updateEntityPosition(child);
+        }
+
+        function toggleConnectMode() {
+            playSound('click');
+            isConnectMode = !isConnectMode;
+            const btn = document.getElementById('btn-connect');
+            if (isConnectMode) {
+                document.body.classList.add('connect-mode');
+                btn.classList.add('active'); 
+                selectedPort = null; drawPorts();
+                showToast("Режим подключения: выберите порты");
+            } else {
+                document.body.classList.remove('connect-mode');
+                btn.classList.remove('active'); 
+                clearPorts();
+            }
+        }
+
+        function clearPorts() { document.querySelectorAll('.port-node').forEach(p => p.remove()); }
+
+        function drawPorts() {
+            clearPorts();
+            if(!isConnectMode) return;
+            entities.forEach(ent => {
+                const model = MODELS[ent.modelKey];
+                if (model.ports) {
+                    model.ports.forEach(port => {
+                        const gPos = getGlobalPos(ent);
+                        const node = document.createElement('div');
+                        node.className = 'port-node';
+                        node.style.left = (gPos.x + port.x) + 'px';
+                        node.style.top = (gPos.y + port.y) + 'px';
+                        node.addEventListener('pointerdown', (e) => {
+                            e.stopPropagation(); e.preventDefault();
+                            if(!selectedPort) {
+                                selectedPort = { ent, port, node };
+                                node.classList.add('selected');
+                            } else {
+                                if (selectedPort.ent.id !== ent.id) {
+                                    const existingIndex = wires.findIndex(w => 
+                                        (w.from.ent.id === selectedPort.ent.id && w.to.ent.id === ent.id) ||
+                                        (w.from.ent.id === ent.id && w.to.ent.id === selectedPort.ent.id)
+                                    );
+                                    if (existingIndex !== -1) { 
+                                        wires.splice(existingIndex, 1); 
+                                        showToast("Кабель удален!"); 
+                                    } else { 
+                                        wires.push({ from: selectedPort, to: { ent, port } }); 
+                                        playSound('snap'); 
+                                        showToast("Кабель подключен!"); 
+                                    }
+                                    // Режим подключения теперь НЕ сбрасывается!
+                                    selectedPort.node.classList.remove('selected');
+                                    selectedPort = null;
+                                    updateWires(); 
+                                    checkSystemIntegrity(); 
+                                    updateMonitorsDisplay(); 
+                                    autoSave();
+                                    drawPorts();
+                                } else { 
+                                    selectedPort.node.classList.remove('selected'); 
+                                    selectedPort = null; 
+                                }
+                            }
+                        });
+                        document.getElementById('canvas').appendChild(node);
+                    });
+                }
+            });
+        }
+
+        function updateWires() {
+            const svg = document.getElementById('svg-wires');
+            svg.innerHTML = '';
+            wires.forEach(w => {
+                const p1 = getGlobalPos(w.from.ent), p2 = getGlobalPos(w.to.ent);
+                const x1 = p1.x + w.from.port.x, y1 = p1.y + w.from.port.y;
+                const x2 = p2.x + w.to.port.x, y2 = p2.y + w.to.port.y;
+                
+                const path = document.createElementNS('http://www.w3.org/2000/svg', 'line');
+                path.setAttribute('x1', x1); path.setAttribute('y1', y1);
+                path.setAttribute('x2', x2); path.setAttribute('y2', y2);
+                path.setAttribute('stroke', '#111'); path.setAttribute('stroke-width', '8');
+                
+                const innerPath = document.createElementNS('http://www.w3.org/2000/svg', 'line');
+                innerPath.setAttribute('x1', x1); innerPath.setAttribute('y1', y1);
+                innerPath.setAttribute('x2', x2); innerPath.setAttribute('y2', y2);
+                innerPath.setAttribute('stroke', '#444'); innerPath.setAttribute('stroke-width', '3');
+                
+                svg.appendChild(path); svg.appendChild(innerPath);
+            });
+        }
+
+        function checkSystemIntegrity() {
+            if (!isPcPoweredOn) return;
+            const pcCase = entities.find(e => e.type === 'case');
+            if (!pcCase) return shutdownPC("Корпус удален!");
+            const mobo = getChildByType(pcCase, 'mobo');
+            const psu = getChildByType(pcCase, 'psu');
+            if (!mobo || !psu) return shutdownPC("Отсутствует плата или БП!");
+            const cpu = getChildByType(mobo, 'cpu');
+            const cooler = getChildByType(mobo, 'cooler');
+            const ram = getChildByType(mobo, 'ram');
+            const ssd = getChildByType(mobo, 'ssd');
+            const gpu = getChildByType(mobo, 'gpu');
+            if (!cpu || !cooler || !ram || !ssd || !gpu) return shutdownPC("Извлечена деталь!");
+            
+            const monitorEnts = entities.filter(e => e.type === 'monitor');
+            if (monitorEnts.length === 0) return shutdownPC("Мониторы отсутствуют!");
+            const isConnected = wires.some(w => {
+                const isGpuFrom = w.from.ent.id === gpu.id, isGpuTo = w.to.ent.id === gpu.id;
+                const isMonFrom = monitorEnts.some(m => m.id === w.from.ent.id);
+                const isMonTo = monitorEnts.some(m => m.id === w.to.ent.id);
+                return (isGpuFrom && isMonTo) || (isGpuTo && isMonFrom);
+            });
+            if (!isConnected) return shutdownPC("Кабель видеокарты отключен!");
+            updateMonitorsDisplay();
+        }
+
+        function shutdownPC(reason) {
+            isPcPoweredOn = false;
+            playSound('shutdown');
+            if (thermalInterval) clearInterval(thermalInterval);
+            if (window.taskMgrInterval) clearInterval(window.taskMgrInterval);
+            document.querySelectorAll('.power-btn').forEach(b => b.classList.remove('on'));
+            document.querySelectorAll('.monitor-screen-overlay').forEach(overlay => { overlay.innerHTML = `<div style="width:100%; height:100%; background:#0a0a0a; display:flex; align-items:center; justify-content:center;"><div style="color:#666; font-weight:600; font-size:10px; letter-spacing:1px;">NO SIGNAL</div></div>`; });
+            toggleOSModal(false);
+            showToast(`ПК ВЫКЛЮЧЕН: ${reason}`, true);
+        }
+
+        function startThermalEngine(cpuModel, coolerModel) {
+            if (thermalInterval) clearInterval(thermalInterval);
+            thermalInterval = setInterval(() => {
+                if (!isPcPoweredOn) return;
+                const isOverheatCombo = (coolerModel.level === 1 && cpuModel.level === 3);
+                if (isOverheatCombo) {
+                    cpuTemperature += 6;
+                    showToast(`⚠️ ПЕРЕГРЕВ! ${Math.round(cpuTemperature)}°C`, true);
+                    if (cpuTemperature >= 100) shutdownPC(`АВАРИЯ: Перегрев i9!`);
+                } else {
+                    let targetTemp = 35 + (cpuModel.tdp / coolerModel.cooling) * 25;
+                    cpuTemperature += (targetTemp - cpuTemperature) * 0.1;
+                }
+                gpuTemperature = 42 + (Math.random() * 3 - 1.5);
+            }, 2000);
+        }
+
+        function tryBootPC(caseNode, pwrBtnEl) {
+            const pcCase = entities.find(e => e.node === caseNode);
+            if (!pcCase) return;
+            if (isPcPoweredOn) { shutdownPC("Выключено пользователем"); return; }
+            const mobo = getChildByType(pcCase, 'mobo');
+            const psu = getChildByType(pcCase, 'psu');
+            if(!mobo) return showToast("Установите материнскую плату!", true);
+            if(!psu) return showToast("Установите блок питания!", true);
+            const cpu = getChildByType(mobo, 'cpu');
+            const cooler = getChildByType(mobo, 'cooler');
+            const ram = getChildByType(mobo, 'ram');
+            const ssd = getChildByType(mobo, 'ssd');
+            const gpu = getChildByType(mobo, 'gpu');
+            if(!cpu) return showToast("Нет процессора!", true);
+            if(!cpu.hasPaste) return showToast("Не нанесена термопаста!", true);
+            if(!cooler) return showToast("Не установлен кулер!", true);
+            if(!ram) return showToast("Нет оперативной памяти!", true);
+            if(!ssd) return showToast("Нет SSD M.2!", true);
+            if(!gpu) return showToast("Нет видеокарты!", true);
+            
+            const monitorEnts = entities.filter(e => e.type === 'monitor');
+            if(monitorEnts.length === 0) return showToast("Поставьте монитор!", true);
+            
+            const isConnected = wires.some(w => {
+                const isGpuFrom = w.from.ent.id === gpu.id, isGpuTo = w.to.ent.id === gpu.id;
+                const isMonFrom = monitorEnts.some(m => m.id === w.from.ent.id);
+                const isMonTo = monitorEnts.some(m => m.id === w.to.ent.id);
+                return (isGpuFrom && isMonTo) || (isGpuTo && isMonFrom);
+            });
+            if(!isConnected) return showToast("Видеокарта не подключена к монитору!", true);
+            
+            isPcPoweredOn = true;
+            playSound('boot');
+            if (pwrBtnEl) pwrBtnEl.classList.add('on');
+            showToast("СИСТЕМА ЗАПУЩЕНА!");
+            cpuTemperature = 35;
+            startThermalEngine(MODELS[cpu.modelKey], MODELS[cooler.modelKey]);
+            updateMonitorsDisplay();
+        }
+
+        function getGlobalPos(ent) {
+            if (!ent.parent) return { x: ent.x, y: ent.y };
+            const p = getGlobalPos(ent.parent);
+            return { x: p.x + ent.x, y: p.y + ent.y };
+        }
+        function getChildByType(parent, type) { return entities.find(e => e.parent === parent && e.type === type); }
+        function getSystemSpecs() {
+            let totalRam = 0, cpuName = "Неизвестно", gpuName = "Неизвестно", ssdCap = 0;
+            entities.forEach(e => {
+                const m = MODELS[e.modelKey];
+                if (e.type === 'ram') totalRam += (m.gb || 0);
+                if (e.type === 'cpu') cpuName = m.name;
+                if (e.type === 'gpu') gpuName = m.name;
+                if (e.type === 'ssd') ssdCap += (m.gb || 0);
+            });
+            return { cpu: cpuName, gpu: gpuName, ram: totalRam + " GB", ssd: ssdCap + " GB" };
+        }
+
+        function updateMonitorsDisplay() {
+            const pcCase = entities.find(e => e.type === 'case');
+            const gpu = pcCase ? getChildByType(getChildByType(pcCase, 'mobo'), 'gpu') : null;
+
+            entities.filter(e => e.type === 'monitor').forEach(mon => {
+                const screenOverlay = mon.node.querySelector('.monitor-screen-overlay');
+                if (!screenOverlay) return;
+
+                let isThisConnected = false;
+                if (isPcPoweredOn && gpu) {
+                    isThisConnected = wires.some(w => 
+                        (w.from.ent.id === gpu.id && w.to.ent.id === mon.id) ||
+                        (w.from.ent.id === mon.id && w.to.ent.id === gpu.id)
+                    );
+                }
+
+                if (isThisConnected) {
+                    screenOverlay.innerHTML = `
+                        <div style="width:100%; height:100%; background:#001d3d; display:flex; flex-direction:column; justify-content:space-between; padding:6px; border:1px solid #0078d7; box-sizing:border-box;">
+                            <div style="display:flex; align-items:center; justify-content:center; gap:4px; margin-top:8px;">
+                                <svg width="14" height="14" viewBox="0 0 88 88" fill="#0078d7"><path d="M0 12.402l35.687-4.86.016 34.423-35.67.203zm35.67 33.527l.028 34.453-35.698-4.908-.002-29.748zm4.259-38.932l47.464-6.997v38.99l-47.464.304zm47.464 36.837v38.825l-47.464-6.621-.013-32.204z"/></svg>
+                                <span style="color:#fff; font-size:10px; font-weight:bold; letter-spacing:0.5px;">Windows 10</span>
+                            </div>
+                            <div style="background:#0078d7; color:#fff; font-size:8px; font-weight:bold; padding:3px; text-align:center; border-radius:2px; letter-spacing:0.5px;">КЛИК - ВХОД</div>
+                        </div>`;
+                } else {
+                    screenOverlay.innerHTML = `<div style="width:100%; height:100%; background:#0a0a0a; display:flex; align-items:center; justify-content:center;"><div style="color:#666; font-weight:600; font-size:10px; letter-spacing:1px;">NO SIGNAL</div></div>`;
+                }
+            });
+        }
+
+        function startOSBootSequence() {
+            const modal = document.getElementById('os-modal');
+            const root = document.getElementById('full-os-root');
+            modal.classList.add('active');
+            
+            root.innerHTML = `
+                <div class="boot-screen">
+                    <div style="display:flex; flex-direction:column; align-items:center; justify-content:center; height:100%; gap:30px;">
+                        <svg width="70" height="70" viewBox="0 0 88 88" fill="#0078d7">
+                            <path d="M0 12.402l35.687-4.86.016 34.423-35.67.203zm35.67 33.527l.028 34.453-35.698-4.908-.002-29.748zm4.259-38.932l47.464-6.997v38.99l-47.464.304zm47.464 36.837v38.825l-47.464-6.621-.013-32.204z"/>
+                        </svg>
+                        <div class="win10-spinner"></div>
+                    </div>
+                </div>`;
+            
+            setTimeout(() => {
+                root.innerHTML = createOSHTML(); 
+                initOSLogic(root);
+            }, 1200);
+        }
+
+        function toggleOSModal(show) {
+            const modal = document.getElementById('os-modal');
+            const root = document.getElementById('full-os-root');
+            if (show) {
+                if(!isPcPoweredOn) return showToast("Сначала соберите и включите ПК!", true);
+                startOSBootSequence();
+            } else { modal.classList.remove('active'); root.innerHTML = ''; }
+        }
+
+        function createOSHTML() {
+            let desktopIconsHTML = '';
+            
+            if (installedApps.includes('mycomputer')) {
+                desktopIconsHTML += `<div class="os-icon" onclick="openOSWindow('mycomputer')">
+                    <svg class="os-icon-svg" viewBox="0 0 24 24" fill="none" stroke="#0078d7" stroke-width="2"><rect x="2" y="3" width="20" height="14" rx="1"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>Этот ПК</div>`;
+            }
+            if (installedApps.includes('taskmgr')) {
+                desktopIconsHTML += `<div class="os-icon" onclick="openOSWindow('taskmgr')">
+                    <svg class="os-icon-svg" viewBox="0 0 24 24" fill="none" stroke="#107c41" stroke-width="2"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>Диспетчер</div>`;
+            }
+            if (installedApps.includes('calc')) {
+                desktopIconsHTML += `<div class="os-icon" onclick="openOSWindow('calc')">
+                    <svg class="os-icon-svg" viewBox="0 0 24 24" fill="none" stroke="#ff8c00" stroke-width="2"><rect x="4" y="2" width="16" height="20" rx="1"/><line x1="8" y1="6" x2="16" y2="6"/><line x1="16" y1="14" x2="16" y2="18"/><path d="M16 10h.01 M12 10h.01 M8 10h.01 M12 14h.01 M8 14h.01 M12 18h.01 M8 18h.01"/></svg>Калькулятор</div>`;
+            }
+            if (installedApps.includes('appstore')) {
+                desktopIconsHTML += `<div class="os-icon" onclick="openOSWindow('appstore')">
+                    <svg class="os-icon-svg" viewBox="0 0 24 24" fill="none" stroke="#881798" stroke-width="2"><path d="M6 2L3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4z"/><line x1="3" y1="6" x2="21" y2="6"/><path d="M16 10a4 4 0 0 1-8 0"/></svg>Store</div>`;
+            }
+            if (installedApps.includes('browser')) {
+                desktopIconsHTML += `<div class="os-icon" onclick="openOSWindow('browser')">
+                    <svg class="os-icon-svg" viewBox="0 0 24 24" fill="none" stroke="#0078d7" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>Edge</div>`;
+            }
+
+            return `
+            <div class="os-container">
+                <div class="os-desktop" id="os-desktop-area">
+                    ${desktopIconsHTML}
+                    
+                    <div id="os-start-menu">
+                        <div class="start-sidebar">
+                            <div class="start-side-btn" title="Пользователь">
+                                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+                            </div>
+                            <div class="start-side-btn power" onclick="shutdownPC('Выключение из ОС')" title="Выключение">
+                                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18.36 6.64a9 9 0 1 1-12.73 0"/><line x1="12" y1="2" x2="12" y2="12"/></svg>
+                            </div>
+                        </div>
+                        <div class="start-apps-list">
+                            <div class="start-app-item" onclick="openOSWindow('mycomputer')"><svg viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="14" rx="1"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>Этот ПК</div>
+                            <div class="start-app-item" onclick="openOSWindow('taskmgr')"><svg viewBox="0 0 24 24"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>Диспетчер задач</div>
+                            <div class="start-app-item" onclick="openOSWindow('calc')"><svg viewBox="0 0 24 24"><rect x="4" y="2" width="16" height="20" rx="1"/><line x1="8" y1="6" x2="16" y2="6"/><line x1="16" y1="14" x2="16" y2="18"/></svg>Калькулятор</div>
+                            <div class="start-app-item" onclick="openOSWindow('appstore')"><svg viewBox="0 0 24 24"><path d="M6 2L3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4z"/><line x1="3" y1="6" x2="21" y2="6"/><path d="M16 10a4 4 0 0 1-8 0"/></svg>Microsoft Store</div>
+                            ${installedApps.includes('browser') ? `<div class="start-app-item" onclick="openOSWindow('browser')"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>Microsoft Edge</div>` : ''}
+                        </div>
+                    </div>
+
+                    <!-- Окно: Этот ПК -->
+                    <div class="os-window" id="win-mycomputer">
+                        <div class="os-window-header" onpointerdown="startWindowDrag(event, 'win-mycomputer')">
+                            <div class="os-window-title"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#0078d7" stroke-width="2"><rect x="2" y="3" width="20" height="14" rx="1"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg> Этот ПК</div>
+                            <button class="os-window-close" onclick="closeOSWindow('win-mycomputer')">✕</button>
+                        </div>
+                        <div class="os-window-body" id="mycomputer-content">Загрузка конфигурации...</div>
+                    </div>
+
+                    <!-- Окно: Диспетчер -->
+                    <div class="os-window" id="win-taskmgr" style="width:320px; height:240px;">
+                        <div class="os-window-header" onpointerdown="startWindowDrag(event, 'win-taskmgr')">
+                            <div class="os-window-title"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#107c41" stroke-width="2"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg> Диспетчер задач</div>
+                            <button class="os-window-close" onclick="closeOSWindow('win-taskmgr')">✕</button>
+                        </div>
+                        <div class="os-window-body">
+                            <div style="font-weight:bold; margin-bottom:4px;">Производительность ЦП</div>
+                            <div>Использование: <span id="taskmgr-cpu-usage">12%</span></div>
+                            <div class="taskmgr-bar"><div class="taskmgr-fill" id="taskmgr-cpu-bar" style="width: 12%;"></div></div>
+                            <div>Температура: <span id="taskmgr-temp">35°C</span></div>
+                            <table class="taskmgr-table">
+                                <tr><th>Процесс</th><th>ЦП</th><th>ОЗУ</th></tr>
+                                <tr><td>System Idle</td><td>85%</td><td>4 MB</td></tr>
+                                <tr><td>Windows Explorer</td><td>3%</td><td>45 MB</td></tr>
+                                <tr><td>PC Simulator</td><td>5%</td><td>120 MB</td></tr>
+                            </table>
+                        </div>
+                    </div>
+
+                    <!-- Окно: Калькулятор -->
+                    <div class="os-window" id="win-calc" style="width:200px; height:240px;">
+                        <div class="os-window-header" onpointerdown="startWindowDrag(event, 'win-calc')">
+                            <div class="os-window-title"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#ff8c00" stroke-width="2"><rect x="4" y="2" width="16" height="20" rx="1"/><line x1="8" y1="6" x2="16" y2="6"/><line x1="16" y1="14" x2="16" y2="18"/></svg> Калькулятор</div>
+                            <button class="os-window-close" onclick="closeOSWindow('win-calc')">✕</button>
+                        </div>
+                        <div class="os-window-body" style="display:flex; flex-direction:column; justify-content:space-between;">
+                            <div>
+                                <div id="calc-display">0</div>
+                                <div class="calc-grid">
+                                    <button class="calc-btn" onclick="calcAppend('7')">7</button>
+                                    <button class="calc-btn" onclick="calcAppend('8')">8</button>
+                                    <button class="calc-btn" onclick="calcAppend('9')">9</button>
+                                    <button class="calc-btn" onclick="calcOp('/')" style="background:#333;">/</button>
+                                    <button class="calc-btn" onclick="calcAppend('4')">4</button>
+                                    <button class="calc-btn" onclick="calcAppend('5')">5</button>
+                                    <button class="calc-btn" onclick="calcAppend('6')">6</button>
+                                    <button class="calc-btn" onclick="calcOp('*')" style="background:#333;">*</button>
+                                    <button class="calc-btn" onclick="calcAppend('1')">1</button>
+                                    <button class="calc-btn" onclick="calcAppend('2')">2</button>
+                                    <button class="calc-btn" onclick="calcAppend('3')">3</button>
+                                    <button class="calc-btn" onclick="calcOp('-')" style="background:#333;">-</button>
+                                    <button class="calc-btn" onclick="calcAppend('0')">0</button>
+                                    <button class="calc-btn" onclick="calcClear()">C</button>
+                                    <button class="calc-btn" onclick="calcEquals()" style="background:#0078d7;">=</button>
+                                    <button class="calc-btn" onclick="calcOp('+')" style="background:#333;">+</button>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Окно: AppStore -->
+                    <div class="os-window" id="win-appstore" style="width:320px; height:240px;">
+                        <div class="os-window-header" onpointerdown="startWindowDrag(event, 'win-appstore')">
+                            <div class="os-window-title"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#881798" stroke-width="2"><path d="M6 2L3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4z"/><line x1="3" y1="6" x2="21" y2="6"/><path d="M16 10a4 4 0 0 1-8 0"/></svg> Microsoft Store</div>
+                            <button class="os-window-close" onclick="closeOSWindow('win-appstore')">✕</button>
+                        </div>
+                        <div class="os-window-body" id="appstore-body">
+                            <!-- Динамически -->
+                        </div>
+                    </div>
+
+                    <!-- Окно: Браузер Edge -->
+                    <div class="os-window" id="win-browser" style="width:360px; height:260px;">
+                        <div class="os-window-header" onpointerdown="startWindowDrag(event, 'win-browser')">
+                            <div class="os-window-title"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#0078d7" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg> Microsoft Edge</div>
+                            <button class="os-window-close" onclick="closeOSWindow('win-browser')">✕</button>
+                        </div>
+                        <div class="os-window-body" style="display:flex; flex-direction:column;">
+                            <div class="browser-bar">
+                                <input type="text" class="browser-input" id="browser-url-input" value="https://google.com">
+                                <button class="browser-btn" onclick="browserSearch()">Поиск</button>
+                            </div>
+                            <div class="browser-recommendations">
+                                <div class="browser-rec-title">Рекомендации:</div>
+                                <span class="browser-chip" onclick="setBrowserUrl('https://google.com')">Google</span>
+                                <span class="browser-chip" onclick="setBrowserUrl('https://github.com')">GitHub</span>
+                                <span class="browser-chip" onclick="setBrowserUrl('https://youtube.com')">YouTube</span>
+                            </div>
+                            <div class="browser-content" id="browser-content-area">
+                                Главная страница Edge. Введите запрос для поиска в интернете.
+                            </div>
+                        </div>
+                    </div>
+
+                </div>
+
+                <!-- Таскбар -->
+                <div class="os-taskbar">
+                    <div style="display:flex; align-items:center;">
+                        <button class="os-start-btn" onclick="toggleOSStartMenu()">
+                            <svg viewBox="0 0 88 88"><path d="M0 12.402l35.687-4.86.016 34.423-35.67.203zm35.67 33.527l.028 34.453-35.698-4.908-.002-29.748zm4.259-38.932l47.464-6.997v38.99l-47.464.304zm47.464 36.837v38.825l-47.464-6.621-.013-32.204z"/></svg>
+                        </button>
+                    </div>
+                    <div class="os-clock" id="os-clock-text">12:00</div>
+                </div>
+            </div>`;
+        }
+
+        let activeDraggedWindow = null, winDragOffset = {x:0, y:0};
+
+        function initOSLogic(root) {
+            setInterval(() => {
+                const now = new Date();
+                const timeStr = now.toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'});
+                const clockEl = root.querySelector('#os-clock-text');
+                if (clockEl) clockEl.textContent = timeStr;
+            }, 1000);
+
+            const desktop = root.querySelector('#os-desktop-area');
+            desktop.addEventListener('click', (e) => {
+                if (e.target === desktop) {
+                    const menu = root.querySelector('#os-start-menu');
+                    if (menu) menu.classList.remove('active');
+                }
+            });
+
+            updateAppStoreHTML(root);
+            updateMyComputerHTML(root);
+
+            if (window.taskMgrInterval) clearInterval(window.taskMgrInterval);
+            window.taskMgrInterval = setInterval(() => {
+                const usageEl = root.querySelector('#taskmgr-cpu-usage');
+                const barEl = root.querySelector('#taskmgr-cpu-bar');
+                const tempEl = root.querySelector('#taskmgr-temp');
+                if (usageEl && barEl && tempEl) {
+                    const usage = Math.floor(10 + Math.random() * 25);
+                    usageEl.textContent = usage + '%';
+                    barEl.style.width = usage + '%';
+                    tempEl.textContent = Math.round(cpuTemperature) + '°C';
+                }
+            }, 1500);
+        }
+
+        function toggleOSStartMenu() {
+            const menu = document.getElementById('os-start-menu');
+            if (menu) menu.classList.toggle('active');
+        }
+
+        function openOSWindow(appName) {
+            const menu = document.getElementById('os-start-menu');
+            if (menu) menu.classList.remove('active');
+            
+            const win = document.getElementById('win-' + appName);
+            if (win) {
+                win.classList.add('active');
+                bringToFront(win);
+            }
+        }
+
+        function closeOSWindow(winId) {
+            const win = document.getElementById(winId);
+            if (win) win.classList.remove('active');
+        }
+
+        let highestZIndex = 100;
+        function bringToFront(winEl) {
+            highestZIndex++;
+            winEl.style.zIndex = highestZIndex;
+        }
+
+        function startWindowDrag(e, winId) {
+            const win = document.getElementById(winId);
+            if (!win) return;
+            bringToFront(win);
+            
+            const clientX = e.touches ? e.touches[0].clientX : e.clientX;
+            const clientY = e.touches ? e.touches[0].clientY : e.clientY;
+            
+            const rect = win.getBoundingClientRect();
+            winDragOffset.x = clientX - rect.left;
+            winDragOffset.y = clientY - rect.top;
+            
+            activeDraggedWindow = win;
+            
+            const onMove = (ev) => {
+                if (!activeDraggedWindow) return;
+                const cx = ev.touches ? ev.touches[0].clientX : ev.clientX;
+                const cy = ev.touches ? ev.touches[0].clientY : ev.clientY;
+                
+                const containerRect = document.querySelector('.os-container').getBoundingClientRect();
+                let newX = cx - containerRect.left - winDragOffset.x;
+                let newY = cy - containerRect.top - winDragOffset.y;
+                
+                activeDraggedWindow.style.left = Math.max(0, newX) + 'px';
+                activeDraggedWindow.style.top = Math.max(0, newY) + 'px';
+            };
+            
+            const onUp = () => {
+                activeDraggedWindow = null;
+                window.removeEventListener('mousemove', onMove);
+                window.removeEventListener('mouseup', onUp);
+                window.removeEventListener('touchmove', onMove);
+                window.removeEventListener('touchend', onUp);
+            };
+            
+            window.addEventListener('mousemove', onMove);
+            window.addEventListener('mouseup', onUp);
+            window.addEventListener('touchmove', onMove, {passive: false});
+            window.addEventListener('touchend', onUp);
+        }
+
+        function updateMyComputerHTML(root) {
+            const box = root.querySelector('#mycomputer-content');
+            if (!box) return;
+            const specs = getSystemSpecs();
+            box.innerHTML = `
+                <div style="font-weight:bold; margin-bottom:6px; color:#0078d7;">Характеристики системы:</div>
+                <div style="display:flex; flex-direction:column; gap:4px; font-size:10px;">
+                    <div><b>Процессор (CPU):</b> ${specs.cpu}</div>
+                    <div><b>Видеокарта (GPU):</b> ${specs.gpu}</div>
+                    <div><b>Оперативная память:</b> ${specs.ram}</div>
+                    <div><b>Накопитель M.2 SSD:</b> ${specs.ssd}</div>
+                    <div style="margin-top:6px; color:#107c41; font-weight:bold;">Состояние: ПК исправен и работает стабильно.</div>
+                </div>`;
+        }
+
+        function updateAppStoreHTML(root) {
+            const box = root.querySelector('#appstore-body');
+            if (!box) return;
+            const isBrowserInstalled = installedApps.includes('browser');
+            box.innerHTML = `
+                <div class="app-card">
+                    <div>
+                        <div class="app-title">Microsoft Edge</div>
+                        <div class="app-desc">Современный веб-браузер для серфинга в интернете.</div>
+                    </div>
+                    <button class="app-install-btn ${isBrowserInstalled ? 'installed' : ''}" ${isBrowserInstalled ? '' : 'onclick="installApp(\'browser\')"'}>${isBrowserInstalled ? 'Установлено' : 'Установить'}</button>
+                </div>`;
+        }
+
+        function installApp(appName) {
+            if (!installedApps.includes(appName)) {
+                installedApps.push(appName);
+                autoSave();
+                const root = document.getElementById('full-os-root');
+                updateAppStoreHTML(root);
+                const desktop = root.querySelector('#os-desktop-area');
+                if (appName === 'browser') {
+                    const icon = document.createElement('div');
+                    icon.className = 'os-icon';
+                    icon.setAttribute('onclick', "openOSWindow('browser')");
+                    icon.innerHTML = `<svg class="os-icon-svg" viewBox="0 0 24 24" fill="none" stroke="#0078d7" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>Edge`;
+                    desktop.insertBefore(icon, desktop.firstChild);
+                    
+                    const list = root.querySelector('.start-apps-list');
+                    if (list) {
+                        const item = document.createElement('div');
+                        item.className = 'start-app-item';
+                        item.setAttribute('onclick', "openOSWindow('browser')");
+                        item.innerHTML = `<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>Microsoft Edge`;
+                        list.appendChild(item);
+                    }
+                }
+                showToast("Приложение успешно установлено!");
+            }
+        }
+
+        let calcExpr = '';
+        function calcAppend(val) {
+            calcExpr += val;
+            document.getElementById('calc-display').textContent = calcExpr;
+        }
+        function calcOp(op) {
+            calcExpr += ' ' + op + ' ';
+            document.getElementById('calc-display').textContent = calcExpr;
+        }
+        function calcClear() {
+            calcExpr = '';
+            document.getElementById('calc-display').textContent = '0';
+        }
+        function calcEquals() {
+            try {
+                let res = eval(calcExpr);
+                document.getElementById('calc-display').textContent = res;
+                calcExpr = String(res);
+            } catch(e) {
+                document.getElementById('calc-display').textContent = 'Ошибка';
+                calcExpr = '';
+            }
+        }
+
+        function setBrowserUrl(url) {
+            document.getElementById('browser-url-input').value = url;
+            browserSearch();
+        }
+
+        function browserSearch() {
+            const url = document.getElementById('browser-url-input').value;
+            const area = document.getElementById('browser-content-area');
+            if (url.includes('google')) {
+                area.innerHTML = `<div style="text-align:center; font-weight:bold; margin-bottom:6px; color:#0078d7;">Google Search</div><div style="font-size:8px; color:#888; text-align:center;">Результаты поиска по вашему запросу: ПК симулятор работает отлично!</div>`;
+            } else if (url.includes('github')) {
+                area.innerHTML = `<div style="text-align:center; font-weight:bold; margin-bottom:6px; color:#fff;">GitHub Repository</div><div style="font-size:8px; color:#888; text-align:center;">PC Builder Pro Simulator - исходный код доступен и оптимизирован.</div>`;
+            } else if (url.includes('youtube')) {
+                area.innerHTML = `<div style="text-align:center; font-weight:bold; margin-bottom:6px; color:#f00;">YouTube</div><div style="font-size:8px; color:#888; text-align:center;">Трансляция сборки ПК в реальном времени. Смотрят: 1,420 человек.</div>`;
+            } else {
+                area.innerHTML = `<div>Загрузка страницы ${url}... Страница успешно открыта. Соединение защищено.</div>`;
+            }
+        }
+    </script>
+</body>
+</html>
